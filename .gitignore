@@ -11,6 +11,9 @@ yarn.lock
 out/
 dist/
 build/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
 
 # Environment variables & Secrets
 .env
