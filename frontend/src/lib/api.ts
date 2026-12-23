@@ -1,13 +1,19 @@
 import { cookies } from 'next/headers';
+import {
+  ACCESS_TOKEN_COOKIE,
+  REFRESH_TOKEN_COOKIE,
+  set_auth_cookies,
+} from '@/lib/auth_cookies';
 import type {
   ApiErrorEnvelope,
   ApiSuccessEnvelope,
   BffResult,
 } from '@/types/api';
+import type { BackendTokenPair } from '@/types/auth';
 
 const DEFAULT_API_BASE_URL = 'http://localhost:8060/api/v1';
-export const ACCESS_TOKEN_COOKIE = 'access_token';
-export const REFRESH_TOKEN_COOKIE = 'refresh_token';
+
+export { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE };
 
 export interface ApiRequestOptions {
   query?: Record<string, string | number | boolean | null | undefined>;
@@ -15,9 +21,10 @@ export interface ApiRequestOptions {
   tags?: string[];
   cache?: RequestCache;
   token_override?: string;
+  skip_auto_refresh?: boolean;
 }
 
-function build_target_url(
+export function build_backend_url(
   endpoint: string,
   query?: ApiRequestOptions['query'],
 ): string {
@@ -41,6 +48,47 @@ function build_target_url(
   return url.toString();
 }
 
+async function try_rotate_tokens_from_cookie(): Promise<string | null> {
+  try {
+    const cookie_store = await cookies();
+    const refresh_token = cookie_store.get(REFRESH_TOKEN_COOKIE)?.value;
+    if (!refresh_token) {
+      return null;
+    }
+
+    const refresh_url = build_backend_url('/auth/refresh-token');
+    const res = await fetch(refresh_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token }),
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      return null;
+    }
+
+    const json = (await res.json().catch(() => null)) as
+      | ApiSuccessEnvelope<BackendTokenPair>
+      | null;
+    const pair = json?.data;
+    if (!pair?.access_token || !pair?.refresh_token) {
+      return null;
+    }
+
+    // Trong Server Action / Route Handler được phép cập nhật lại cookie mới
+    try {
+      set_auth_cookies(cookie_store, pair.access_token, pair.refresh_token);
+    } catch {
+      // Trong Server Component chỉ đọc, proxy.ts đã chịu trách nhiệm xoay vòng trước đó
+    }
+
+    return pair.access_token;
+  } catch {
+    return null;
+  }
+}
+
 async function resolve_bearer_token(
   token_override?: string,
 ): Promise<string | null> {
@@ -61,7 +109,7 @@ async function execute_backend_request<T>(
   body?: unknown,
   options: ApiRequestOptions = {},
 ): Promise<BffResult<T>> {
-  const target_url = build_target_url(endpoint, options.query);
+  const target_url = build_backend_url(endpoint, options.query);
   const access_token = await resolve_bearer_token(options.token_override);
 
   const is_form_data =
@@ -85,6 +133,22 @@ async function execute_backend_request<T>(
       cache: options.cache ?? 'no-store',
       ...(options.tags ? { next: { tags: options.tags } } : {}),
     });
+
+    if (
+      res.status === 401 &&
+      !options.skip_auto_refresh &&
+      !options.token_override &&
+      !endpoint.startsWith('/auth/')
+    ) {
+      const fresh_access_token = await try_rotate_tokens_from_cookie();
+      if (fresh_access_token) {
+        return execute_backend_request<T>(method, endpoint, body, {
+          ...options,
+          token_override: fresh_access_token,
+          skip_auto_refresh: true,
+        });
+      }
+    }
 
     const parsed_json = (await res.json().catch(() => null)) as
       | ApiSuccessEnvelope<T>
