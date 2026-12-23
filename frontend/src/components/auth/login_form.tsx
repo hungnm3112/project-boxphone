@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { KeyRound, Loader2, LogIn, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, Loader2, LogIn, User } from 'lucide-react';
 import { use_toast } from '@/components/common/toast_provider';
 import type { BffResult } from '@/types/api';
 import type { AdminUserProfile } from '@/types/auth';
@@ -13,6 +13,7 @@ export function LoginForm() {
 
   const [username, set_username] = useState('admin');
   const [password, set_password] = useState('');
+  const [show_password, set_show_password] = useState(false);
   const [is_submitting, set_is_submitting] = useState(false);
 
   const handle_submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -22,7 +23,8 @@ export function LoginForm() {
     }
 
     const trimmed_username = username.trim();
-    if (!trimmed_username || !password) {
+    const clean_password = password.trim();
+    if (!trimmed_username || !clean_password) {
       show_error('Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu');
       return;
     }
@@ -32,7 +34,10 @@ export function LoginForm() {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: trimmed_username, password }),
+        body: JSON.stringify({
+          username: trimmed_username,
+          password: clean_password,
+        }),
       });
 
       const result = (await response.json()) as BffResult<AdminUserProfile>;
@@ -89,15 +94,33 @@ export function LoginForm() {
           <input
             id="password"
             name="password"
-            type="password"
+            type={show_password ? 'text' : 'password'}
             autoComplete="current-password"
             required
             disabled={is_submitting}
             value={password}
             onChange={(e) => set_password(e.target.value)}
             placeholder="Nhập mật khẩu quản trị"
-            className="w-full rounded-lg border border-surface-border bg-surface py-2.5 pl-10 pr-3 text-sm text-white placeholder-secondary-muted outline-none transition focus:border-primary disabled:opacity-60"
+            className="w-full rounded-lg border border-surface-border bg-surface py-2.5 pl-10 pr-20 text-sm text-white placeholder-secondary-muted outline-none transition focus:border-primary disabled:opacity-60"
           />
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={() => set_show_password((prev) => !prev)}
+            className="absolute right-2 top-1/2 inline-flex -translate-y-1/2 items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-secondary transition hover:bg-surface-card hover:text-white"
+          >
+            {show_password ? (
+              <>
+                <EyeOff className="h-3.5 w-3.5 shrink-0" />
+                <span>Ẩn</span>
+              </>
+            ) : (
+              <>
+                <Eye className="h-3.5 w-3.5 shrink-0" />
+                <span>Hiện</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
