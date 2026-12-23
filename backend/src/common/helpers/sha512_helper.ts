@@ -14,6 +14,9 @@ export function verify_sha512(
   plain_text: string,
   expected_hash: string,
 ): boolean {
+  if (typeof plain_text !== 'string' || typeof expected_hash !== 'string') {
+    return false;
+  }
   const computed_hex = hash_sha512(plain_text);
   const computed_buf = Buffer.from(computed_hex, 'utf8');
   const expected_buf = Buffer.from(expected_hash, 'utf8');

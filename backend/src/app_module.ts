@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { MongooseModule } from '@nestjs/mongoose';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { randomUUID } from 'crypto';
@@ -7,6 +8,11 @@ import { IncomingMessage } from 'http';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app_controller';
 import { AppService } from './app_service';
+import { AppThrottlerGuard } from './common/guards/app_throttler_guard';
+import { JwtAuthGuard } from './common/guards/jwt_auth_guard';
+import { RolesGuard } from './common/guards/roles_guard';
+import { AuthModule } from './modules/auth/auth_module';
+import { SystemSettingsModule } from './modules/system_settings/system_settings_module';
 
 @Module({
   imports: [
@@ -44,6 +50,7 @@ import { AppService } from './app_service';
               'req.body.password',
               'req.body.old_password',
               'req.body.new_password',
+              'req.body.refresh_token',
             ],
           },
         };
@@ -64,8 +71,25 @@ import { AppService } from './app_service';
           'mongodb://127.0.0.1:27017/boxphone_db',
       }),
     }),
+    AuthModule,
+    SystemSettingsModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // Thứ tự ưu tiên 8 tầng: 401 (JwtAuthGuard) -> 403 (RolesGuard) -> 429 (AppThrottlerGuard)
+    {
+      provide: APP_GUARD,
+      useClass: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: AppThrottlerGuard,
+    },
+  ],
 })
 export class AppModule {}
