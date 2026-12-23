@@ -58,7 +58,7 @@ export default async function HomePage() {
               <span>
                 {is_backend_online
                   ? 'Backend & MongoDB: Đã kết nối'
-                  : 'Backend API: Chờ khởi chạy cổng 8060'}
+                  : 'Backend API: Chờ khởi chạy cổng 1860'}
               </span>
             </div>
 

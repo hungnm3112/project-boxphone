@@ -64,7 +64,7 @@ flowchart TD
 - **Tiêu chí Kiểm thử Nghiệm thu (Gate 0):**
   - [ ] `pnpm install`, `pnpm --filter backend build` và `pnpm --filter frontend build` thành công 0 lỗi.
   - [ ] Unit Test Jest đầu tiên cho `generate_unsign_search()` và `hash_sha512()` chạy `PASS`.
-  - [ ] Backend lên cổng `8060` kết nối thông suốt MongoDB, Frontend lên cổng `3000`.
+  - [ ] Backend lên cổng `1860` kết nối thông suốt MongoDB, Frontend lên cổng `1300`.
 
 ---
 

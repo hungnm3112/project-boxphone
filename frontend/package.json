@@ -4,9 +4,9 @@
   "private": true,
   "description": "BoxPhone Control & Live Screen Wall Web UI (Next.js 16 BFF)",
   "scripts": {
-    "dev": "next dev -p 3000",
+    "dev": "next dev -p 1300",
     "build": "next build",
-    "start": "next start -p 3000",
+    "start": "next start -p 1300",
     "typecheck": "tsc --noEmit",
     "lint": "eslint \"src/**/*.{ts,tsx}\""
   },

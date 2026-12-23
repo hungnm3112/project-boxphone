@@ -11,7 +11,7 @@ import type {
 } from '@/types/api';
 import type { BackendTokenPair } from '@/types/auth';
 
-const DEFAULT_API_BASE_URL = 'http://localhost:8060/api/v1';
+const DEFAULT_API_BASE_URL = 'http://localhost:1860/api/v1';
 
 export { ACCESS_TOKEN_COOKIE, REFRESH_TOKEN_COOKIE };
 

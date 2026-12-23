@@ -42,9 +42,10 @@ async function bootstrap(): Promise<void> {
   app.useLogger(pino_logger);
 
   const config_service = app.get(ConfigService);
-  const port = Number(config_service.get<string>('PORT') ?? '8060');
+  const port = Number(config_service.get<string>('PORT') ?? '1860');
   const raw_origins =
-    config_service.get<string>('ALLOWED_ORIGINS') ?? 'http://localhost:3000';
+    config_service.get<string>('ALLOWED_ORIGINS') ??
+    'http://localhost:1300,http://127.0.0.1:1300,http://192.168.1.71:1300';
   const allowed_origins = raw_origins
     .split(',')
     .map((origin) => origin.trim())

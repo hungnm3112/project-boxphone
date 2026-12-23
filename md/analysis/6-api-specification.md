@@ -64,7 +64,7 @@ sequenceDiagram
     BFF->>API: POST /api/v1/streams/tickets (Bearer <access_token>)
     API-->>BFF: 201 Created { data: { stream_ticket, expires_in_sec: 60 } }
     BFF-->>Admin: Trả stream_ticket dùng 1 lần
-    Admin->>API: Kết nối WebSocket ws://<host>:8060/ws/streams?ticket=<stream_ticket>
+    Admin->>API: Kết nối WebSocket ws://<host>:1860/ws/streams?ticket=<stream_ticket>
     Admin->>API: emit "stream:subscribe_grid" { device_ids: [...38 máy], fps: 3, max_size: 320 }
     API->>ADB: Khởi chạy scrcpy-server (2-5 FPS, 320px)
     ADB-->>API: Đẩy luồng khung hình nén thời gian thực
@@ -113,7 +113,7 @@ sequenceDiagram
 ## Mục 1 — Quy ước Chung & Ma trận Phân quyền (RBAC)
 
 ### 1.1. Quy ước Giao tiếp, Xác thực & BFF
-1. **Base URL Backend:** `http://<lan_server_ip>:8060/api/v1` (biến môi trường Frontend `NEXT_PUBLIC_API_URL` đã chứa sẵn `/api/v1`; khi gọi qua `src/lib/api.ts` chỉ truyền `'/devices'`, tuyệt đối không lặp `'/api/v1/devices'`).
+1. **Base URL Backend:** `http://<lan_server_ip>:1860/api/v1` (biến môi trường Frontend `NEXT_PUBLIC_API_URL` đã chứa sẵn `/api/v1`; khi gọi qua `src/lib/api.ts` chỉ truyền `'/devices'`, tuyệt đối không lặp `'/api/v1/devices'`).
 2. **Header Xác thực:**
    - Trình duyệt ➔ BFF Next.js: tự động gửi `httpOnly` Cookie (`access_token`, `refresh_token` với `sameSite: 'lax'`, `secure: true` trên production). **CẤM** lưu token trong `localStorage` / `sessionStorage`.
    - BFF Next.js ➔ Backend NestJS: gắn header `Authorization: Bearer <access_token>`.
@@ -607,5 +607,5 @@ Mọi response lỗi đều đặt HTTP Status ở Header (không có `statusCod
 
 ### 4.3. Quy chuẩn Thiết lập Collection Kiểm thử Postman
 - Tổ chức thành **5 Folder chính** khớp 5 Phân hệ FDD, tên mỗi Request gắn kèm mã FDD (ví dụ: `[FDD-03] POST Quét mạng LAN :5555`).
-- Sử dụng biến môi trường đồng bộ: `{{base_url}}` (`http://localhost:8060/api/v1`), `{{access_token}}`, `{{refresh_token}}`, `{{device_id}}`, `{{group_id}}`, `{{apk_id}}`, `{{script_id}}`, `{{job_id}}`.
+- Sử dụng biến môi trường đồng bộ: `{{base_url}}` (`http://localhost:1860/api/v1`), `{{access_token}}`, `{{refresh_token}}`, `{{device_id}}`, `{{group_id}}`, `{{apk_id}}`, `{{script_id}}`, `{{job_id}}`.
 - Cấu hình `Bearer Token` (`{{access_token}}`) ở cấp Root Collection để các Request con kế thừa (`Inherit auth from parent`).
