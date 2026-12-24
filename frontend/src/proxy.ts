@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import {
   ACCESS_TOKEN_COOKIE,
   ACCESS_TOKEN_MAX_AGE_SEC,
+  is_cookie_secure,
   REFRESH_TOKEN_COOKIE,
   REFRESH_TOKEN_MAX_AGE_SEC,
 } from '@/lib/auth_cookies';
@@ -74,18 +75,18 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
           const response = NextResponse.next({
             request: { headers: request_headers },
           });
-          const is_prod = process.env.NODE_ENV === 'production';
+          const is_secure = is_cookie_secure();
 
           response.cookies.set(ACCESS_TOKEN_COOKIE, pair.access_token, {
             httpOnly: true,
-            secure: is_prod,
+            secure: is_secure,
             sameSite: 'lax',
             path: '/',
             maxAge: ACCESS_TOKEN_MAX_AGE_SEC,
           });
           response.cookies.set(REFRESH_TOKEN_COOKIE, pair.refresh_token, {
             httpOnly: true,
-            secure: is_prod,
+            secure: is_secure,
             sameSite: 'lax',
             path: '/',
             maxAge: REFRESH_TOKEN_MAX_AGE_SEC,

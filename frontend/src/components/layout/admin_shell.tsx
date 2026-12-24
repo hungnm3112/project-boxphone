@@ -33,8 +33,8 @@ interface NavMenuItem {
 
 const NAV_ITEMS: NavMenuItem[] = [
   { href: '/screen-wall', label: 'Tường màn hình 38+ máy', icon: MonitorPlay, phase_badge: 'GĐ 3' },
-  { href: '/devices', label: 'Thiết bị BoxPhone', icon: Smartphone, phase_badge: 'GĐ 2' },
-  { href: '/device-groups', label: 'Nhóm thiết bị', icon: FolderKanban, phase_badge: 'GĐ 2' },
+  { href: '/devices', label: 'Thiết bị BoxPhone', icon: Smartphone },
+  { href: '/device-groups', label: 'Nhóm thiết bị', icon: FolderKanban },
   { href: '/apk-packages', label: 'Kho ứng dụng APK', icon: Package, phase_badge: 'GĐ 5' },
   { href: '/scripts', label: 'Kịch bản tự động', icon: FileCode2, phase_badge: 'GĐ 5' },
   { href: '/execution-jobs', label: 'Phiên chạy tác vụ', icon: PlaySquare, phase_badge: 'GĐ 6' },

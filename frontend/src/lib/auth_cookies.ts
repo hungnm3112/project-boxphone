@@ -12,6 +12,14 @@ interface CookieSetterStore {
 }
 
 /**
+ * On-Premise LAN deployments frequently run over plain HTTP (`http://192.168.1.x:1300`)
+ * even in `NODE_ENV=production`. Only set the `Secure` attribute when `COOKIE_SECURE=true`.
+ */
+export function is_cookie_secure(): boolean {
+  return process.env.COOKIE_SECURE === 'true';
+}
+
+/**
  * Set both Access & Refresh tokens into `httpOnly` cookies (never exposed to browser JS).
  */
 export function set_auth_cookies(
@@ -19,11 +27,11 @@ export function set_auth_cookies(
   access_token: string,
   refresh_token: string,
 ): void {
-  const is_prod = process.env.NODE_ENV === 'production';
+  const is_secure = is_cookie_secure();
 
   cookie_store.set(ACCESS_TOKEN_COOKIE, access_token, {
     httpOnly: true,
-    secure: is_prod,
+    secure: is_secure,
     sameSite: 'lax',
     path: '/',
     maxAge: ACCESS_TOKEN_MAX_AGE_SEC,
@@ -31,7 +39,7 @@ export function set_auth_cookies(
 
   cookie_store.set(REFRESH_TOKEN_COOKIE, refresh_token, {
     httpOnly: true,
-    secure: is_prod,
+    secure: is_secure,
     sameSite: 'lax',
     path: '/',
     maxAge: REFRESH_TOKEN_MAX_AGE_SEC,
