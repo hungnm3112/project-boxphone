@@ -63,7 +63,7 @@ export default async function HomePage() {
             </div>
 
             <Link
-              href={has_session ? '/settings' : '/login'}
+              href={has_session ? '/screen-wall' : '/login'}
               className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-primary-hover"
             >
               {has_session ? (

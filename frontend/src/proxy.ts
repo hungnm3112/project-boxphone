@@ -37,7 +37,7 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
 
   if (pathname === '/login') {
     if (access_token) {
-      return NextResponse.redirect(new URL('/settings', request.url));
+      return NextResponse.redirect(new URL('/screen-wall', request.url));
     }
     return NextResponse.next();
   }

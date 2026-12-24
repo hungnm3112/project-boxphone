@@ -32,7 +32,7 @@ interface NavMenuItem {
 }
 
 const NAV_ITEMS: NavMenuItem[] = [
-  { href: '/screen-wall', label: 'Tường màn hình 38+ máy', icon: MonitorPlay, phase_badge: 'GĐ 3' },
+  { href: '/screen-wall', label: 'Tường màn hình 38+ máy', icon: MonitorPlay },
   { href: '/devices', label: 'Thiết bị BoxPhone', icon: Smartphone },
   { href: '/device-groups', label: 'Nhóm thiết bị', icon: FolderKanban },
   { href: '/apk-packages', label: 'Kho ứng dụng APK', icon: Package, phase_badge: 'GĐ 5' },
@@ -83,7 +83,7 @@ export function AdminShell({
         )}
       >
         <div className="flex h-16 items-center justify-between border-b border-surface-border px-4">
-          <Link href="/settings" className="flex items-center gap-2.5">
+          <Link href="/screen-wall" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
               <Cpu className="h-5 w-5 shrink-0" />
             </div>

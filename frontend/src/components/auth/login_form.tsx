@@ -47,7 +47,7 @@ export function LoginForm() {
       }
 
       show_success(`Xin chào ${result.data.full_name}`);
-      router.push('/settings');
+      router.push('/screen-wall');
       router.refresh();
     } catch {
       show_error('Không thể kết nối tới máy chủ, vui lòng kiểm tra mạng LAN');
