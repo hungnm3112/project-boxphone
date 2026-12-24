@@ -15,6 +15,9 @@ import {
 import { AdbSmartSocketClient } from './adb_smart_socket_client';
 
 const exec_file_async = promisify(execFile);
+const PNG_SIGNATURE = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+]);
 
 export type { DiscoveredAdbDevice };
 
@@ -26,6 +29,11 @@ export interface LanScanHardwareReport {
 
 @Injectable()
 export class AdbManagerService {
+  private readonly transport_port_cache = new Map<
+    string,
+    { server_port: number; expires_at: number }
+  >();
+
   constructor(
     private readonly blacklist_guard: AdbBlacklistGuard,
     private readonly smart_socket: AdbSmartSocketClient,
@@ -204,5 +212,88 @@ export class AdbManagerService {
         conn_res && conn_res.toLowerCase().includes('connected'),
       ),
     };
+  }
+
+  /**
+   * Capture a single lossless raw PNG buffer from a device via `exec:screencap -p`.
+   * Chặn tuyệt đối 3 tầng nếu thiết bị nằm trong Blacklist bảo vệ Livestream.
+   */
+  async capture_device_png_frame(params: {
+    serial: string;
+    mac_address: string | null;
+    ip_address: string;
+    adb_port: number;
+  }): Promise<Buffer | null> {
+    if (this.blacklist_guard.is_device_blacklisted(params)) {
+      return null;
+    }
+
+    const transport_key = `${params.ip_address}:${params.adb_port}`;
+    const server_port = await this.resolve_transport_server_port(
+      params.ip_address,
+      params.adb_port,
+    );
+    if (!server_port) {
+      return null;
+    }
+
+    const raw_buf = await this.smart_socket.exec_device_binary(
+      server_port,
+      transport_key,
+      'screencap -p',
+      3500,
+    );
+    if (
+      !raw_buf ||
+      raw_buf.length <= PNG_SIGNATURE.length ||
+      !raw_buf.subarray(0, 8).equals(PNG_SIGNATURE)
+    ) {
+      this.transport_port_cache.delete(transport_key);
+      return null;
+    }
+
+    return raw_buf;
+  }
+
+  private async resolve_transport_server_port(
+    ip_address: string,
+    adb_port: number,
+  ): Promise<number | null> {
+    const transport_key = `${ip_address}:${adb_port}`;
+    const cached = this.transport_port_cache.get(transport_key);
+    if (cached && Date.now() < cached.expires_at) {
+      return cached.server_port;
+    }
+
+    const transports = await this.smart_socket.list_connected_transports();
+    const existing = transports.get(transport_key);
+    if (existing && existing.state === 'device') {
+      this.transport_port_cache.set(transport_key, {
+        server_port: existing.adb_server_port,
+        expires_at: Date.now() + 15_000,
+      });
+      return existing.adb_server_port;
+    }
+
+    const is_open = await check_tcp_port_open(ip_address, adb_port, 900);
+    if (!is_open) {
+      return null;
+    }
+
+    const primary_port = this.smart_socket.get_primary_server_port();
+    const conn = await this.smart_socket.send_host_command(
+      primary_port,
+      `host:connect:${transport_key}`,
+      1800,
+    );
+    if (!conn || !conn.toLowerCase().includes('connected')) {
+      return null;
+    }
+
+    this.transport_port_cache.set(transport_key, {
+      server_port: primary_port,
+      expires_at: Date.now() + 15_000,
+    });
+    return primary_port;
   }
 }

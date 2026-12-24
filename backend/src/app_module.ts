@@ -8,6 +8,7 @@ import { IncomingMessage } from 'http';
 import { LoggerModule } from 'nestjs-pino';
 import { AppController } from './app_controller';
 import { AppService } from './app_service';
+import { RealtimeEventsModule } from './common/events/realtime_events_bus';
 import { AppThrottlerGuard } from './common/guards/app_throttler_guard';
 import { JwtAuthGuard } from './common/guards/jwt_auth_guard';
 import { RolesGuard } from './common/guards/roles_guard';
@@ -15,6 +16,7 @@ import { AuthModule } from './modules/auth/auth_module';
 import { AdbModule } from './modules/adb/adb_module';
 import { DeviceGroupsModule } from './modules/device_groups/device_groups_module';
 import { DevicesModule } from './modules/devices/devices_module';
+import { StreamsModule } from './modules/streams/streams_module';
 import { SystemSettingsModule } from './modules/system_settings/system_settings_module';
 
 @Module({
@@ -74,11 +76,13 @@ import { SystemSettingsModule } from './modules/system_settings/system_settings_
           'mongodb://127.0.0.1:27017/boxphone_db',
       }),
     }),
+    RealtimeEventsModule,
     AuthModule,
     SystemSettingsModule,
     AdbModule,
     DeviceGroupsModule,
     DevicesModule,
+    StreamsModule,
   ],
   controllers: [AppController],
   providers: [

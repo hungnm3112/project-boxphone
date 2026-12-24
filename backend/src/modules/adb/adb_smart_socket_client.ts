@@ -205,4 +205,89 @@ export class AdbSmartSocketClient {
       });
     });
   }
+
+  /**
+   * Execute a raw binary `exec:<cmd>` stream on a device without PTY `\r\n` translation
+   * (e.g., `exec:screencap -p` returning raw PNG bytes directly from SurfaceFlinger).
+   */
+  exec_device_binary(
+    server_port: number,
+    transport_serial: string,
+    exec_cmd: string,
+    timeout_ms = 4000,
+    max_bytes = 8 * 1024 * 1024,
+  ): Promise<Buffer | null> {
+    return new Promise((resolve) => {
+      const socket = new Socket();
+      let handshake_buf = Buffer.alloc(0);
+      const body_chunks: Buffer[] = [];
+      let total_body_bytes = 0;
+      let phase: 'transport_ack' | 'exec_ack' | 'streaming' = 'transport_ack';
+      let settled = false;
+
+      const finish = (val: Buffer | null) => {
+        if (!settled) {
+          settled = true;
+          socket.destroy();
+          resolve(val);
+        }
+      };
+
+      socket.setTimeout(timeout_ms);
+      socket.on('timeout', () => finish(null));
+      socket.on('error', () => finish(null));
+
+      socket.connect(server_port, '127.0.0.1', () => {
+        socket.write(encode_adb_packet(`host:transport:${transport_serial}`));
+      });
+
+      socket.on('data', (chunk: Buffer) => {
+        if (phase === 'streaming') {
+          total_body_bytes += chunk.length;
+          if (total_body_bytes > max_bytes) {
+            finish(null);
+            return;
+          }
+          body_chunks.push(chunk);
+          return;
+        }
+
+        handshake_buf = Buffer.concat([handshake_buf, chunk]);
+
+        if (phase === 'transport_ack' && handshake_buf.length >= 4) {
+          const ack = handshake_buf.subarray(0, 4).toString('ascii');
+          handshake_buf = handshake_buf.subarray(4);
+          if (ack !== 'OKAY') {
+            finish(null);
+            return;
+          }
+          phase = 'exec_ack';
+          socket.write(encode_adb_packet(`exec:${exec_cmd}`));
+        }
+
+        if (phase === 'exec_ack' && handshake_buf.length >= 4) {
+          const ack = handshake_buf.subarray(0, 4).toString('ascii');
+          const remainder = handshake_buf.subarray(4);
+          handshake_buf = Buffer.alloc(0);
+          if (ack !== 'OKAY') {
+            finish(null);
+            return;
+          }
+          phase = 'streaming';
+          if (remainder.length > 0) {
+            total_body_bytes += remainder.length;
+            body_chunks.push(remainder);
+          }
+        }
+      });
+
+      socket.on('end', () => {
+        if (phase !== 'streaming' || total_body_bytes === 0) {
+          finish(null);
+          return;
+        }
+        finish(Buffer.concat(body_chunks, total_body_bytes));
+      });
+    });
+  }
 }

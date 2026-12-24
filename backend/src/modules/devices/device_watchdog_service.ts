@@ -9,6 +9,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { AnyBulkWriteOperation, Model } from 'mongoose';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbManagerService } from '../adb/adb_manager_service';
+import { RealtimeEventsBus } from '../../common/events/realtime_events_bus';
 import { SystemSettingsService } from '../system_settings/system_settings_service';
 import { Device, DeviceDocument } from './schemas/device_schema';
 
@@ -29,6 +30,7 @@ export class DeviceWatchdogService implements OnModuleInit, OnModuleDestroy {
     private readonly blacklist_guard: AdbBlacklistGuard,
     private readonly adb_manager_service: AdbManagerService,
     private readonly system_settings_service: SystemSettingsService,
+    private readonly realtime_events_bus: RealtimeEventsBus,
     @InjectModel(Device.name)
     private readonly device_model: Model<DeviceDocument>,
   ) {}
@@ -80,7 +82,9 @@ export class DeviceWatchdogService implements OnModuleInit, OnModuleDestroy {
 
       const active_devices = await this.device_model
         .find({ status: 1 })
-        .select('_id serial mac_address ip_address adb_port connection_status')
+        .select(
+          '_id serial mac_address ip_address adb_port battery_level current_job_id connection_status',
+        )
         .lean();
 
       const now = new Date();
@@ -118,6 +122,22 @@ export class DeviceWatchdogService implements OnModuleInit, OnModuleDestroy {
             update: { $set: set_fields },
           },
         });
+
+        const next_battery = probe.battery_level ?? dev.battery_level ?? 0;
+        if (
+          next_status !== dev.connection_status ||
+          next_battery !== dev.battery_level
+        ) {
+          this.realtime_events_bus.emit_device_status_changed({
+            device_id: String(dev._id),
+            connection_status: next_status,
+            ip_address: dev.ip_address,
+            battery_level: next_battery,
+            current_job_id: dev.current_job_id
+              ? String(dev.current_job_id)
+              : null,
+          });
+        }
       }
 
       if (bulk_ops.length > 0) {
