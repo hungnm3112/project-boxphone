@@ -51,3 +51,78 @@ export function compute_contained_canvas_ratio(
     y_ratio: clamp_0_1(local_y / draw_h),
   };
 }
+
+const SPECIAL_KEY_TO_ANDROID: Record<string, number> = {
+  Enter: 66,
+  Backspace: 67,
+  Delete: 112,
+  Escape: 4,
+  Tab: 61,
+  ArrowUp: 19,
+  ArrowDown: 20,
+  ArrowLeft: 21,
+  ArrowRight: 22,
+};
+
+/**
+ * Maps a physical computer keyboard `KeyboardEvent` on the Master `<canvas>`
+ * to an Android `key_event` or instant character `paste_text` (for typing URLs directly!).
+ */
+export function map_pc_keyboard_to_android(evt: {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+}): { key_code?: number; text?: string } | null {
+  if (evt.ctrlKey || evt.metaKey || evt.altKey) {
+    return null;
+  }
+  const mapped_code = SPECIAL_KEY_TO_ANDROID[evt.key];
+  if (mapped_code !== undefined) {
+    return { key_code: mapped_code };
+  }
+  if (evt.key.length === 1 && /^[\x20-\x7E]$/.test(evt.key)) {
+    return { text: evt.key };
+  }
+  return null;
+}
+
+/**
+ * Attaches a non-passive mouse-wheel listener to `<canvas>` so rolling the PC mouse wheel
+ * smoothly touch-scrolls web pages & feeds inside the Master phone without scrolling the host page.
+ */
+export function attach_canvas_wheel_scroll(
+  canvas: HTMLCanvasElement | null,
+  on_scroll_swipe: (params: {
+    x_ratio: number;
+    y_ratio: number;
+    end_x_ratio: number;
+    end_y_ratio: number;
+    duration_ms: number;
+  }) => void,
+): () => void {
+  if (!canvas) return () => undefined;
+  let last_wheel_at = 0;
+
+  const on_wheel = (evt: WheelEvent) => {
+    if (Math.abs(evt.deltaY) < 4) return;
+    evt.preventDefault();
+    const now = performance.now();
+    if (now - last_wheel_at < 125) return;
+    last_wheel_at = now;
+
+    const pt = compute_contained_canvas_ratio(evt.clientX, evt.clientY, canvas);
+    const cx = pt ? Math.min(0.85, Math.max(0.15, pt.x_ratio)) : 0.5;
+    const scroll_down = evt.deltaY > 0;
+    on_scroll_swipe({
+      x_ratio: cx,
+      y_ratio: scroll_down ? 0.68 : 0.32,
+      end_x_ratio: cx,
+      end_y_ratio: scroll_down ? 0.32 : 0.68,
+      duration_ms: 130,
+    });
+  };
+
+  canvas.addEventListener('wheel', on_wheel, { passive: false });
+  return () => canvas.removeEventListener('wheel', on_wheel);
+}

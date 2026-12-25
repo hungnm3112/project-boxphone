@@ -4,7 +4,7 @@ import { Model } from 'mongoose';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbInputExecutor } from '../adb/adb_input_executor';
 import {
-  encode_scrcpy_clipboard_paste,
+  encode_scrcpy_inject_text,
   encode_scrcpy_keycode_tap,
   encode_scrcpy_touch_event,
   h264_contains_idr_keyframe,
@@ -87,19 +87,20 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
       expect(touch_down.length).toBe(28);
       expect(touch_down.readUInt8(0)).toBe(2);
       expect(touch_down.readUInt8(1)).toBe(0);
+      expect(touch_down.readBigInt64BE(2)).toBe(0n);
       expect(touch_down.readInt32BE(10)).toBe(232);
       expect(touch_down.readInt32BE(14)).toBe(480);
       expect(touch_down.readUInt16BE(22)).toBe(0xffff);
-      expect(touch_down.readInt32BE(24)).toBe(1);
+      expect(touch_down.readInt32BE(24)).toBe(0);
 
       const key_pkt = encode_scrcpy_keycode_tap(3);
       expect(key_pkt.length).toBe(28);
       expect(key_pkt.readInt32BE(2)).toBe(3);
       expect(key_pkt.readInt32BE(16)).toBe(3);
 
-      const clip_pkt = encode_scrcpy_clipboard_paste('Xin chào Việt Nam', 7n);
-      expect(clip_pkt.readUInt8(0)).toBe(9);
-      expect(clip_pkt.readUInt8(9)).toBe(1);
+      const txt_pkt = encode_scrcpy_inject_text('https://youtube.com');
+      expect(txt_pkt.readUInt8(0)).toBe(1);
+      expect(txt_pkt.readUInt32BE(1)).toBe(19);
 
       const idr_nal = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84]);
       const p_nal = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x41, 0x9a]);

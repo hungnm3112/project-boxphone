@@ -5,6 +5,11 @@
  * - Calls `videoFrame.close()` on every single frame to guarantee 0 MB GPU VRAM leak.
  */
 
+import {
+  type DecodedBinaryStreamFrame,
+  STREAM_CODEC_FLAGS,
+} from '@/types/streams';
+
 export function is_h264_webcodecs_supported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -165,4 +170,58 @@ export class H264WebCodecsCanvasPlayer {
       this.decoder = null;
     }
   }
+}
+
+export function create_dual_codec_frame_handler(params: {
+  get_canvas: () => HTMLCanvasElement | null;
+  on_first_frame: () => void;
+}): {
+  handle_frame: (frame: DecodedBinaryStreamFrame) => void;
+  dispose: () => void;
+} {
+  let disposed = false;
+  let decoding_jpeg = false;
+  const h264_player = new H264WebCodecsCanvasPlayer(
+    params.get_canvas,
+    params.on_first_frame,
+  );
+
+  return {
+    handle_frame: (frame: DecodedBinaryStreamFrame) => {
+      if (disposed || !params.get_canvas()) return;
+      if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) {
+        h264_player.feed_annexb_packet(frame.frame_bytes);
+        return;
+      }
+      if (decoding_jpeg) return;
+      decoding_jpeg = true;
+      const copy = frame.frame_bytes.slice();
+      const blob = new Blob([copy.buffer], { type: frame.mime_type });
+
+      void createImageBitmap(blob)
+        .then((bitmap) => {
+          try {
+            const cvs = params.get_canvas();
+            if (disposed || !cvs) return;
+            if (cvs.width !== bitmap.width || cvs.height !== bitmap.height) {
+              cvs.width = bitmap.width;
+              cvs.height = bitmap.height;
+            }
+            const ctx = cvs.getContext('2d', { alpha: false });
+            if (ctx) ctx.drawImage(bitmap, 0, 0);
+            params.on_first_frame();
+          } finally {
+            bitmap.close();
+          }
+        })
+        .catch(() => undefined)
+        .finally(() => {
+          decoding_jpeg = false;
+        });
+    },
+    dispose: () => {
+      disposed = true;
+      h264_player.dispose();
+    },
+  };
 }

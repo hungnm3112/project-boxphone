@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ERROR_CODES } from '../../common/constants/error_codes';
 import { ControlInputPayload } from '../../types/streams_types';
+import { is_printable_ascii_text } from '../adb/scrcpy_control_encoder';
 import { ScrcpyFocusSessionManager } from '../adb/scrcpy_focus_session_manager';
 import { ExecuteDeviceCommandDto } from './dto/execute-device-command.dto';
 
@@ -182,8 +183,40 @@ export function try_inject_fast_scrcpy_discrete(
     }, 22);
     return ok;
   }
+  if (payload.action_type === 'swipe') {
+    const x0 = assert_valid_ratio(payload.x_ratio, 'x_ratio');
+    const y0 = assert_valid_ratio(payload.y_ratio, 'y_ratio');
+    const x1 = assert_valid_ratio(payload.end_x_ratio, 'end_x_ratio');
+    const y1 = assert_valid_ratio(payload.end_y_ratio, 'end_y_ratio');
+    const steps = 6;
+    const step_ms = Math.max(
+      14,
+      Math.round(Math.min(600, Math.max(90, payload.duration_ms ?? 140)) / steps),
+    );
+    const ok = focus_manager.inject_touch(dev_id, 'down', x0, y0);
+    if (!ok) return false;
+    for (let i = 1; i <= steps; i++) {
+      const ratio = i / steps;
+      const xi = x0 + (x1 - x0) * ratio;
+      const yi = y0 + (y1 - y0) * ratio;
+      setTimeout(() => {
+        focus_manager.inject_touch(
+          dev_id,
+          i === steps ? 'up' : 'move',
+          xi,
+          yi,
+        );
+      }, i * step_ms);
+    }
+    return true;
+  }
   if (payload.action_type === 'paste_text' && payload.unicode_text) {
-    return focus_manager.inject_clipboard_paste(dev_id, payload.unicode_text);
+    // URL / ký tự ASCII gõ trực tiếp qua TYPE_INJECT_TEXT (~2ms, tương thích 100% Chrome Omnibox);
+    // Chuỗi tiếng Việt có dấu đi qua XwIME InputConnection.commitText để không bị chặn Clipboard Android 10+
+    if (is_printable_ascii_text(payload.unicode_text)) {
+      return focus_manager.inject_ascii_text(dev_id, payload.unicode_text);
+    }
+    return false;
   }
   return false;
 }

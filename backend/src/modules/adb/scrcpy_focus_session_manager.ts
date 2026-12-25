@@ -7,7 +7,7 @@ import {
   REMOTE_SCRCPY_JAR_PATH,
 } from './adb_scrcpy_tunnel';
 import {
-  encode_scrcpy_clipboard_paste,
+  encode_scrcpy_inject_text,
   encode_scrcpy_keycode_tap,
   encode_scrcpy_touch_event,
 } from './scrcpy_control_encoder';
@@ -158,13 +158,10 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     return s.control_socket.write(encode_scrcpy_keycode_tap(key_code));
   }
 
-  inject_clipboard_paste(device_id: string, unicode_text: string): boolean {
+  inject_ascii_text(device_id: string, ascii_text: string): boolean {
     const s = this.sessions.get(device_id);
     if (!s || s.closed || s.control_socket.destroyed) return false;
-    s.clipboard_seq += 1n;
-    return s.control_socket.write(
-      encode_scrcpy_clipboard_paste(unicode_text, s.clipboard_seq),
-    );
+    return s.control_socket.write(encode_scrcpy_inject_text(ascii_text));
   }
 
   private ensure_session_started(

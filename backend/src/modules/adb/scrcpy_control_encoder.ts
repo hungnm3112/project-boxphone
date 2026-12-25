@@ -3,13 +3,16 @@
  *
  * Exact byte layouts in `scrcpy v1.25`:
  * - `TYPE_INJECT_KEYCODE` (0)     : 14 bytes (`[1B type][1B action][4B keycode][4B repeat][4B meta]`)
- * - `TYPE_INJECT_TOUCH_EVENT` (2) : 28 bytes (`[1B type][1B action][8B pointerId][4B x][4B y][2B w][2B h][2B pressure][4B buttons]`)
- * - `TYPE_SET_CLIPBOARD` (9)      : 14 + N bytes (`[1B type][8B sequence][1B paste][4B len][N UTF-8 bytes]`)
+ * - `TYPE_INJECT_TEXT` (1)        : 5 + N bytes (`[1B type][4B len][N UTF-8 ASCII bytes]`)
+ * - `TYPE_INJECT_TOUCH_EVENT` (2) : 28 bytes (`[1B type][1B action][8B pointerId=0][4B x][4B y][2B w][2B h][2B pressure][4B buttons=0]`)
+ *
+ * IMPORTANT: `pointerId = 0n` + `buttons = 0` injects real `SOURCE_TOUCHSCREEN` (`TOOL_TYPE_FINGER`)
+ * capacitive finger touches so Chrome WebViews (`m.youtube.com`, etc.) scroll & tap natively!
  */
 
 const TYPE_INJECT_KEYCODE = 0;
+const TYPE_INJECT_TEXT = 1;
 const TYPE_INJECT_TOUCH_EVENT = 2;
-const TYPE_SET_CLIPBOARD = 9;
 
 const AMOTION_EVENT_ACTION_DOWN = 0;
 const AMOTION_EVENT_ACTION_UP = 1;
@@ -18,8 +21,7 @@ const AMOTION_EVENT_ACTION_MOVE = 2;
 const AKEY_EVENT_ACTION_DOWN = 0;
 const AKEY_EVENT_ACTION_UP = 1;
 
-const AMOTION_EVENT_BUTTON_PRIMARY = 1;
-const POINTER_ID_MOUSE = -1n;
+const POINTER_ID_FINGER_0 = 0n;
 
 function clamp_coord(ratio: number, max_dim: number): number {
   const safe_dim = Math.max(1, Math.round(max_dim));
@@ -28,6 +30,10 @@ function clamp_coord(ratio: number, max_dim: number): number {
     Math.max(0, Number.isFinite(ratio) ? ratio : 0),
   );
   return Math.min(safe_dim - 1, Math.max(0, Math.round(safe_ratio * safe_dim)));
+}
+
+export function is_printable_ascii_text(text: string): boolean {
+  return text.length > 0 && text.length <= 300 && /^[\x20-\x7E]+$/.test(text);
 }
 
 export function encode_scrcpy_touch_event(params: {
@@ -53,13 +59,13 @@ export function encode_scrcpy_touch_event(params: {
 
   buf.writeUInt8(TYPE_INJECT_TOUCH_EVENT, 0);
   buf.writeUInt8(android_action, 1);
-  buf.writeBigInt64BE(POINTER_ID_MOUSE, 2);
+  buf.writeBigInt64BE(POINTER_ID_FINGER_0, 2);
   buf.writeInt32BE(x, 10);
   buf.writeInt32BE(y, 14);
   buf.writeUInt16BE(vw, 18);
   buf.writeUInt16BE(vh, 20);
   buf.writeUInt16BE(is_up ? 0x0000 : 0xffff, 22);
-  buf.writeInt32BE(is_up ? 0 : AMOTION_EVENT_BUTTON_PRIMARY, 24);
+  buf.writeInt32BE(0, 24); // buttons = 0 chuẩn ngón tay cảm ứng thật trên màn hình điện thoại
   return buf;
 }
 
@@ -76,17 +82,12 @@ export function encode_scrcpy_keycode_tap(key_code: number): Buffer {
   return buf;
 }
 
-export function encode_scrcpy_clipboard_paste(
-  unicode_text: string,
-  sequence = 1n,
-): Buffer {
-  const utf8_bytes = Buffer.from(unicode_text, 'utf8');
-  const buf = Buffer.alloc(14 + utf8_bytes.length);
-  buf.writeUInt8(TYPE_SET_CLIPBOARD, 0);
-  buf.writeBigUInt64BE(sequence, 1);
-  buf.writeUInt8(1, 9); // paste = true
-  buf.writeUInt32BE(utf8_bytes.length, 10);
-  utf8_bytes.copy(buf, 14);
+export function encode_scrcpy_inject_text(ascii_text: string): Buffer {
+  const utf8_bytes = Buffer.from(ascii_text, 'utf8');
+  const buf = Buffer.alloc(5 + utf8_bytes.length);
+  buf.writeUInt8(TYPE_INJECT_TEXT, 0);
+  buf.writeUInt32BE(utf8_bytes.length, 1);
+  utf8_bytes.copy(buf, 5);
   return buf;
 }
 

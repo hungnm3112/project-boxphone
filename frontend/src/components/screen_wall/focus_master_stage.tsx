@@ -1,15 +1,26 @@
 'use client';
 
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, Circle, Loader2, Menu, Smartphone } from 'lucide-react';
-import { compute_contained_canvas_ratio } from '@/lib/canvas_pointer_ratio';
-import { cn } from '@/lib/cn';
-import { H264WebCodecsCanvasPlayer } from '@/lib/h264_webcodecs_player';
 import {
-  type DecodedBinaryStreamFrame, type DeviceCanvasFrameHandler,
-  STREAM_CODEC_FLAGS, type WsControlInputPayload,
-} from '@/types/streams';
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent as ReactClipboardEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
+import { ArrowLeft, Circle, Loader2, Menu, Smartphone } from 'lucide-react';
+import {
+  attach_canvas_wheel_scroll,
+  compute_contained_canvas_ratio,
+  map_pc_keyboard_to_android,
+} from '@/lib/canvas_pointer_ratio';
+import { cn } from '@/lib/cn';
+import { create_dual_codec_frame_handler } from '@/lib/h264_webcodecs_player';
 import type { DeviceItem } from '@/types/devices';
+import type {
+  DeviceCanvasFrameHandler,
+  WsControlInputPayload,
+} from '@/types/streams';
 
 export function FocusMasterStage({
   master_device,
@@ -27,79 +38,49 @@ export function FocusMasterStage({
   on_dispatch_input: (payload: WsControlInputPayload) => void;
 }) {
   const canvas_ref = useRef<HTMLCanvasElement | null>(null);
-  const decoding_jpeg_ref = useRef(false);
-  const mounted_ref = useRef(true);
   const has_frame_ref = useRef(false);
   const is_pressing_ref = useRef(false);
   const is_dragging_ref = useRef(false);
   const last_move_sent_ref = useRef(0);
   const down_pos_ref = useRef({ x_ratio: 0.5, y_ratio: 0.5 });
   const last_pos_ref = useRef({ x_ratio: 0.5, y_ratio: 0.5 });
+  const sync_ctx_ref = useRef({ slave_ids, on_dispatch_input });
+  sync_ctx_ref.current = { slave_ids, on_dispatch_input };
+
   const [has_frame, set_has_frame] = useState(false);
-  const [touch_ripple, set_touch_ripple] = useState<{ x_pct: number; y_pct: number } | null>(null);
+  const [touch_ripple, set_touch_ripple] = useState<{
+    x_pct: number;
+    y_pct: number;
+  } | null>(null);
 
   useEffect(() => {
-    mounted_ref.current = true;
     has_frame_ref.current = false;
     set_has_frame(false);
     const canvas_el = canvas_ref.current;
+    const detach_wheel = attach_canvas_wheel_scroll(canvas_el, (swipe) => {
+      sync_ctx_ref.current.on_dispatch_input({
+        master_device_id: master_device._id,
+        slave_device_ids: sync_ctx_ref.current.slave_ids,
+        action_type: 'swipe',
+        ...swipe,
+      });
+    });
 
-    const mark_ready = () => {
-      if (!has_frame_ref.current && mounted_ref.current) {
-        has_frame_ref.current = true;
-        set_has_frame(true);
-      }
-    };
+    const renderer = create_dual_codec_frame_handler({
+      get_canvas: () => canvas_ref.current,
+      on_first_frame: () => {
+        if (!has_frame_ref.current) {
+          has_frame_ref.current = true;
+          set_has_frame(true);
+        }
+      },
+    });
 
-    const h264_player = new H264WebCodecsCanvasPlayer(
-      () => canvas_ref.current,
-      mark_ready,
-    );
-
-    const handle_frame: DeviceCanvasFrameHandler = (
-      frame: DecodedBinaryStreamFrame,
-    ) => {
-      if (!mounted_ref.current || !canvas_ref.current) return;
-
-      // Luồng phần cứng H.264 30-60 FPS qua WebCodecs VideoDecoder
-      if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) {
-        h264_player.feed_annexb_packet(frame.frame_bytes);
-        return;
-      }
-
-      // Chế độ dự phòng JPEG/PNG
-      if (decoding_jpeg_ref.current) return;
-      decoding_jpeg_ref.current = true;
-      const copy = frame.frame_bytes.slice();
-      const blob = new Blob([copy.buffer], { type: frame.mime_type });
-
-      void createImageBitmap(blob)
-        .then((bitmap) => {
-          try {
-            const cvs = canvas_ref.current;
-            if (!mounted_ref.current || !cvs) return;
-            if (cvs.width !== bitmap.width || cvs.height !== bitmap.height) {
-              cvs.width = bitmap.width;
-              cvs.height = bitmap.height;
-            }
-            const ctx = cvs.getContext('2d', { alpha: false });
-            if (ctx) ctx.drawImage(bitmap, 0, 0);
-            mark_ready();
-          } finally {
-            bitmap.close();
-          }
-        })
-        .catch(() => undefined)
-        .finally(() => {
-          decoding_jpeg_ref.current = false;
-        });
-    };
-
-    register_canvas_sink(master_device._id, handle_frame, 'focus');
+    register_canvas_sink(master_device._id, renderer.handle_frame, 'focus');
 
     return () => {
-      mounted_ref.current = false;
-      h264_player.dispose();
+      detach_wheel();
+      renderer.dispose();
       register_canvas_sink(master_device._id, null, 'focus');
       if (canvas_el) {
         canvas_el.width = 0;
@@ -108,9 +89,9 @@ export function FocusMasterStage({
     };
   }, [master_device._id, register_canvas_sink]);
 
-  // Phát trực tiếp chuỗi sự kiện cảm ứng thời gian thực: touch_down -> touch_move (60Hz) -> touch_up
   const handle_pointer_down = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
     if (evt.button !== 0 || !canvas_ref.current) return;
+    evt.currentTarget.focus();
     evt.currentTarget.setPointerCapture(evt.pointerId);
     const pt = compute_contained_canvas_ratio(
       evt.clientX,
@@ -149,7 +130,6 @@ export function FocusMasterStage({
         pt.x_ratio - down_pos_ref.current.x_ratio,
         pt.y_ratio - down_pos_ref.current.y_ratio,
       );
-      // Bỏ qua rung tay nhỏ (< 1.2% màn hình) để cú click nhanh luôn trúng chuẩn điểm chạm
       if (dist < 0.012) return;
       is_dragging_ref.current = true;
     }
@@ -205,6 +185,34 @@ export function FocusMasterStage({
     });
   };
 
+  const handle_canvas_keydown = (evt: ReactKeyboardEvent<HTMLCanvasElement>) => {
+    const mapped = map_pc_keyboard_to_android(evt);
+    if (!mapped) return;
+    evt.preventDefault();
+    if (mapped.key_code !== undefined) {
+      send_nav_key(mapped.key_code);
+    } else if (mapped.text) {
+      on_dispatch_input({
+        master_device_id: master_device._id,
+        slave_device_ids: slave_ids,
+        action_type: 'paste_text',
+        unicode_text: mapped.text,
+      });
+    }
+  };
+
+  const handle_canvas_paste = (evt: ReactClipboardEvent<HTMLCanvasElement>) => {
+    const pasted = evt.clipboardData?.getData('text');
+    if (!pasted) return;
+    evt.preventDefault();
+    on_dispatch_input({
+      master_device_id: master_device._id,
+      slave_device_ids: slave_ids,
+      action_type: 'paste_text',
+      unicode_text: pasted.slice(0, 2000),
+    });
+  };
+
   const total_synced = 1 + slave_ids.length;
 
   return (
@@ -217,12 +225,15 @@ export function FocusMasterStage({
       >
         <canvas
           ref={canvas_ref}
+          tabIndex={0}
+          onKeyDown={handle_canvas_keydown}
+          onPaste={handle_canvas_paste}
           onPointerDown={handle_pointer_down}
           onPointerMove={handle_pointer_move}
           onPointerUp={finish_pointer_gesture}
           onPointerCancel={finish_pointer_gesture}
           className={cn(
-            'h-full w-full cursor-pointer touch-none select-none object-contain active:cursor-grabbing',
+            'h-full w-full cursor-pointer touch-none select-none object-contain outline-none active:cursor-grabbing',
             has_frame ? 'opacity-100' : 'opacity-20',
           )}
         />
