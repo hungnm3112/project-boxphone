@@ -6,7 +6,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { ArrowLeft, CircleDot, Layers, Loader2 } from 'lucide-react';
+import { ArrowLeft, Circle, Loader2, Menu, Smartphone } from 'lucide-react';
 import { compute_contained_canvas_ratio } from '@/lib/canvas_pointer_ratio';
 import { cn } from '@/lib/cn';
 import type { DeviceItem } from '@/types/devices';
@@ -46,10 +46,6 @@ export function FocusMasterStage({
   const drag_ref = useRef<DragPreviewState | null>(null);
 
   const [has_frame, set_has_frame] = useState(false);
-  const [frame_dims, set_frame_dims] = useState<{ w: number; h: number }>({
-    w: master_device.screen_width || 1080,
-    h: master_device.screen_height || 2220,
-  });
   const [touch_ripple, set_touch_ripple] = useState<{
     x_pct: number;
     y_pct: number;
@@ -79,7 +75,6 @@ export function FocusMasterStage({
             if (cvs.width !== bitmap.width || cvs.height !== bitmap.height) {
               cvs.width = bitmap.width;
               cvs.height = bitmap.height;
-              set_frame_dims({ w: bitmap.width, h: bitmap.height });
             }
             const ctx = cvs.getContext('2d', { alpha: false });
             if (ctx) ctx.drawImage(bitmap, 0, 0);
@@ -146,7 +141,7 @@ export function FocusMasterStage({
   const handle_pointer_up = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
     const drag = drag_ref.current;
     drag_ref.current = null;
-    setTimeout(() => set_touch_ripple(null), 180);
+    setTimeout(() => set_touch_ripple(null), 160);
     if (!drag || !canvas_ref.current) return;
 
     const pt =
@@ -193,20 +188,12 @@ export function FocusMasterStage({
     });
   };
 
-  return (
-    <div className="flex flex-col items-center justify-between rounded-xl border border-surface-border bg-slate-950 p-3">
-      <div className="mb-2 flex w-full items-center justify-between text-[11px] text-secondary">
-        <span>
-          Luồng Master: <strong className="text-white">{frame_dims.w}x{frame_dims.h}</strong>
-        </span>
-        <span>
-          Màn gốc: {master_device.screen_width}x{master_device.screen_height}
-        </span>
-      </div>
+  const total_synced = 1 + slave_ids.length;
 
-      {/* Khung cảm ứng tỷ lệ chuẩn từng máy */}
+  return (
+    <div className="flex w-[285px] shrink-0 flex-col overflow-hidden rounded-[22px] border-[3px] border-indigo-500 bg-black shadow-2xl shadow-indigo-500/20 sm:w-[308px]">
       <div
-        className="relative flex max-h-[66vh] w-full max-w-[330px] items-center justify-center overflow-hidden rounded-xl border border-surface-border bg-black shadow-inner"
+        className="relative w-full bg-black"
         style={{
           aspectRatio: `${master_device.screen_width || 1080} / ${master_device.screen_height || 2220}`,
         }}
@@ -226,9 +213,18 @@ export function FocusMasterStage({
           )}
         />
 
+        {/* Huy hiệu nổi màu xanh bên mép phải hiển thị tổng số máy đang điều khiển đồng bộ (giống [📱 7] trên Xiaowei) */}
+        <div
+          title={`Đang điều khiển đồng bộ ${total_synced} máy (1 Master + ${slave_ids.length} Slave)`}
+          className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-1 text-xs font-bold text-white shadow-lg"
+        >
+          <Smartphone className="h-3.5 w-3.5 shrink-0" />
+          <span>{total_synced}</span>
+        </div>
+
         {touch_ripple && (
           <span
-            className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-indigo-400 bg-primary/35"
+            className="pointer-events-none absolute h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-emerald-400 bg-emerald-400/30"
             style={{
               left: `${touch_ripple.x_pct}%`,
               top: `${touch_ripple.y_pct}%`,
@@ -240,37 +236,37 @@ export function FocusMasterStage({
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
             <Loader2 className="h-6 w-6 shrink-0 animate-spin text-primary" />
             <span className="text-xs text-secondary">
-              Đang nâng luồng Focus 1080p...
+              Đang tải màn hình 1080p...
             </span>
           </div>
         )}
       </div>
 
-      {/* Cụm 3 phím điều hướng vật lý chuẩn Samsung Android */}
-      <div className="mt-3 grid w-full max-w-[330px] grid-cols-3 gap-2">
+      {/* Hàng phím cảm ứng đáy thân máy giống Samsung */}
+      <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-950 py-1.5">
         <button
           type="button"
           onClick={() => send_nav_key(187)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface py-2 text-xs font-medium text-slate-200 transition hover:border-primary hover:text-white"
+          className="inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
         >
-          <Layers className="h-3.5 w-3.5 shrink-0" />
+          <Menu className="h-3.5 w-3.5 shrink-0 rotate-90" />
           <span>Đa nhiệm</span>
         </button>
         <button
           type="button"
           onClick={() => send_nav_key(3)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface py-2 text-xs font-semibold text-white transition hover:border-primary hover:bg-primary/20"
+          className="inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
         >
-          <CircleDot className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <Circle className="h-3.5 w-3.5 shrink-0" />
           <span>Home</span>
         </button>
         <button
           type="button"
           onClick={() => send_nav_key(4)}
-          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-surface-border bg-surface py-2 text-xs font-medium text-slate-200 transition hover:border-primary hover:text-white"
+          className="inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
-          <span>Quay lại</span>
+          <span>Back</span>
         </button>
       </div>
     </div>

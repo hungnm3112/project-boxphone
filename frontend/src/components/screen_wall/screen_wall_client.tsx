@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { MonitorPlay, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react';
+import { Smartphone } from 'lucide-react';
 import { use_toast } from '@/components/common/toast_provider';
 import { DeviceScreenCard } from '@/components/screen_wall/device_screen_card';
-import { FocusControlModal } from '@/components/screen_wall/focus_control_modal';
+import { FocusSideDock } from '@/components/screen_wall/focus_side_dock';
+import { ScreenWallHeader } from '@/components/screen_wall/screen_wall_header';
 import { ScreenWallToolbar } from '@/components/screen_wall/screen_wall_toolbar';
 import { use_grid_stream_socket } from '@/hooks/use_grid_stream_socket';
 import { scan_lan_devices_action } from '@/lib/actions/devices_actions';
@@ -45,7 +45,7 @@ export function ScreenWallClient({
   const [selected_group_id, set_selected_group_id] = useState('');
   const [online_only, set_online_only] = useState(false);
   const [keyword, set_keyword] = useState('');
-  const [columns, set_columns] = useState<GridColumnDensity>(8);
+  const [columns, set_columns] = useState<GridColumnDensity>(6);
   const [fps, set_fps] = useState<GridFpsOption>(default_fps);
   const [is_paused, set_is_paused] = useState(false);
   const [is_scanning, set_is_scanning] = useState(false);
@@ -117,6 +117,14 @@ export function ScreenWallClient({
     );
   }, []);
 
+  const handle_toggle_slave_card = useCallback((target: DeviceItem) => {
+    set_selected_slave_ids((prev) =>
+      prev.includes(target._id)
+        ? prev.filter((x) => x !== target._id)
+        : [...prev, target._id],
+    );
+  }, []);
+
   const filtered_devices = useMemo(() => {
     const kw = normalize_wall_filter_text(keyword);
     return devices.filter((dev) => {
@@ -166,49 +174,14 @@ export function ScreenWallClient({
     () => devices.find((d) => d._id === focus_master_id) ?? null,
     [devices, focus_master_id],
   );
+  const slave_set = useMemo(
+    () => new Set(selected_slave_ids),
+    [selected_slave_ids],
+  );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <MonitorPlay className="h-6 w-6 shrink-0 text-primary" />
-            <h1 className="text-xl font-bold text-white sm:text-2xl">
-              Tường Màn hình BoxPhone (Live Grid Wall)
-            </h1>
-          </div>
-          <p className="mt-0.5 text-xs text-secondary sm:text-sm">
-            Bấm trực tiếp vào bất kỳ màn hình nào để phóng to 1080p, gõ tiếng
-            Việt có dấu &amp; điều khiển đồng bộ nhiều máy.
-          </p>
-        </div>
-
-        <Link
-          href="/devices"
-          className="inline-flex items-center gap-2 self-start rounded-lg border border-surface-border bg-surface-card px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:border-primary hover:text-white"
-        >
-          <Smartphone className="h-4 w-4 shrink-0 text-primary" />
-          <span>Bảng quản lý thiết bị</span>
-        </Link>
-      </div>
-
-      {guard_enabled ? (
-        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
-          <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
-          <span>
-            Chế độ <strong>Cách ly 8 máy Livestream FB</strong> đang BẬT: 8 máy
-            (01, 04, 07, 09, 15, 31, 32, 35) được bảo vệ không can thiệp.
-          </span>
-        </div>
-      ) : (
-        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
-          <ShieldCheck className="h-4 w-4 shrink-0 text-success" />
-          <span>
-            Chế độ <strong>Xem &amp; Điều khiển đủ 38/38 máy</strong> đang hoạt
-            động (đã tắt cách ly 8 máy FB).
-          </span>
-        </div>
-      )}
+    <div className="space-y-3.5">
+      <ScreenWallHeader guard_enabled={guard_enabled} />
 
       <ScreenWallToolbar
         groups={groups}
@@ -243,47 +216,68 @@ export function ScreenWallClient({
         </div>
       )}
 
-      {filtered_devices.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-surface-border bg-surface-card px-6 py-16 text-center">
-          <Smartphone className="h-10 w-10 shrink-0 text-secondary-muted" />
-          <h3 className="mt-3 text-sm font-semibold text-white">
-            {devices.length === 0
-              ? 'Chưa có thiết bị BoxPhone nào trong danh sách'
-              : 'Không có thiết bị nào khớp bộ lọc hiện tại'}
-          </h3>
-          <p className="mt-1 max-w-md text-xs text-secondary">
-            Hãy bấm nút xanh &quot;Quét nhanh LAN (:5555)&quot; trên thanh công
-            cụ để nạp toàn bộ dàn máy lên Tường màn hình.
-          </p>
+      {/* Bố cục 2 cột song song giống Xiaowei: Cột trái Lưới thiết bị | Cột phải Màn hình Master + Thanh công cụ dọc */}
+      <div className="flex flex-col items-start gap-4 xl:flex-row">
+        <div className="min-w-0 w-full grow">
+          {filtered_devices.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-surface-border bg-surface-card px-6 py-16 text-center">
+              <Smartphone className="h-10 w-10 shrink-0 text-secondary-muted" />
+              <h3 className="mt-3 text-sm font-semibold text-white">
+                {devices.length === 0
+                  ? 'Chưa có thiết bị BoxPhone nào trong danh sách'
+                  : 'Không có thiết bị nào khớp bộ lọc hiện tại'}
+              </h3>
+              <p className="mt-1 max-w-md text-xs text-secondary">
+                Hãy bấm nút xanh &quot;Quét nhanh LAN (:5555)&quot; trên thanh
+                công cụ để nạp toàn bộ dàn máy lên Tường màn hình.
+              </p>
+            </div>
+          ) : (
+            <div
+              className={cn(
+                'grid gap-2.5',
+                get_wall_grid_columns_class(
+                  columns,
+                  active_master_device !== null,
+                ),
+              )}
+            >
+              {filtered_devices.map((dev) => (
+                <DeviceScreenCard
+                  key={dev._id}
+                  device={dev}
+                  is_paused={is_paused}
+                  is_isolated_fb={guard_enabled && is_fb_livestream_device(dev)}
+                  is_master={focus_master_id === dev._id}
+                  is_slave={
+                    focus_master_id !== dev._id && slave_set.has(dev._id)
+                  }
+                  compact_mode={columns === 10}
+                  register_canvas_sink={register_canvas_sink}
+                  on_open_focus={(target) => set_focus_master_id(target._id)}
+                  on_toggle_slave={handle_toggle_slave_card}
+                />
+              ))}
+            </div>
+          )}
         </div>
-      ) : (
-        <div className={cn('grid gap-3', get_wall_grid_columns_class(columns))}>
-          {filtered_devices.map((dev) => (
-            <DeviceScreenCard
-              key={dev._id}
-              device={dev}
-              is_paused={is_paused}
-              is_isolated_fb={guard_enabled && is_fb_livestream_device(dev)}
-              compact_mode={columns === 10}
-              register_canvas_sink={register_canvas_sink}
-              on_open_focus={(target) => set_focus_master_id(target._id)}
-            />
-          ))}
-        </div>
-      )}
 
-      <FocusControlModal
-        master_device={active_master_device}
-        all_devices={devices}
-        guard_enabled={guard_enabled}
-        selected_slave_ids={selected_slave_ids}
-        on_change_slave_ids={set_selected_slave_ids}
-        on_close={() => set_focus_master_id(null)}
-        register_canvas_sink={register_canvas_sink}
-        subscribe_focus_stream={subscribe_focus_stream}
-        unsubscribe_focus_stream={unsubscribe_focus_stream}
-        send_control_input={send_control_input}
-      />
+        {active_master_device && (
+          <FocusSideDock
+            master_device={active_master_device}
+            all_devices={devices}
+            groups={groups}
+            guard_enabled={guard_enabled}
+            selected_slave_ids={selected_slave_ids}
+            on_change_slave_ids={set_selected_slave_ids}
+            on_close={() => set_focus_master_id(null)}
+            register_canvas_sink={register_canvas_sink}
+            subscribe_focus_stream={subscribe_focus_stream}
+            unsubscribe_focus_stream={unsubscribe_focus_stream}
+            send_control_input={send_control_input}
+          />
+        )}
+      </div>
     </div>
   );
 }

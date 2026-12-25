@@ -3,10 +3,12 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import {
   Battery,
+  CheckSquare,
   Loader2,
-  Maximize2,
+  MousePointerClick,
   PauseCircle,
   ShieldAlert,
+  Square,
   WifiOff,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -21,13 +23,18 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   device,
   is_paused,
   is_isolated_fb = false,
+  is_master = false,
+  is_slave = false,
   compact_mode,
   register_canvas_sink,
   on_open_focus,
+  on_toggle_slave,
 }: {
   device: DeviceItem;
   is_paused: boolean;
   is_isolated_fb?: boolean;
+  is_master?: boolean;
+  is_slave?: boolean;
   compact_mode: boolean;
   register_canvas_sink: (
     device_id: string,
@@ -35,6 +42,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
     sink_key?: string,
   ) => void;
   on_open_focus?: (device: DeviceItem) => void;
+  on_toggle_slave?: (device: DeviceItem) => void;
 }) {
   const canvas_ref = useRef<HTMLCanvasElement | null>(null);
   const decoding_ref = useRef(false);
@@ -46,16 +54,19 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
     mounted_ref.current = true;
     const canvas_el = canvas_ref.current;
 
+    // Khi máy đang mở trên khung Master bên phải thì tạm nhường giải mã GPU cho màn lớn
+    if (is_master) {
+      register_canvas_sink(device._id, null, 'grid');
+      return () => {
+        mounted_ref.current = false;
+      };
+    }
+
     const handle_binary_frame: DeviceCanvasFrameHandler = (
       frame: DecodedBinaryStreamFrame,
     ) => {
-      if (decoding_ref.current || !mounted_ref.current) {
-        return;
-      }
-      const target_canvas = canvas_ref.current;
-      if (!target_canvas) {
-        return;
-      }
+      if (decoding_ref.current || !mounted_ref.current) return;
+      if (!canvas_ref.current) return;
 
       decoding_ref.current = true;
       const clean_copy = frame.frame_bytes.slice();
@@ -64,24 +75,19 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
       void createImageBitmap(blob)
         .then((bitmap) => {
           try {
-            if (!mounted_ref.current || !canvas_ref.current) {
-              return;
-            }
             const cvs = canvas_ref.current;
+            if (!mounted_ref.current || !cvs) return;
             if (cvs.width !== bitmap.width || cvs.height !== bitmap.height) {
               cvs.width = bitmap.width;
               cvs.height = bitmap.height;
             }
             const ctx = cvs.getContext('2d', { alpha: false });
-            if (ctx) {
-              ctx.drawImage(bitmap, 0, 0);
-            }
+            if (ctx) ctx.drawImage(bitmap, 0, 0);
             if (!has_frame_ref.current) {
               has_frame_ref.current = true;
               set_has_frame(true);
             }
           } finally {
-            // Giải phóng ngay bộ nhớ GPU/RAM của ImageBitmap sau mỗi lần vẽ
             bitmap.close();
           }
         })
@@ -93,21 +99,23 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
         });
     };
 
-    register_canvas_sink(device._id, handle_binary_frame);
+    register_canvas_sink(device._id, handle_binary_frame, 'grid');
 
     return () => {
       mounted_ref.current = false;
       has_frame_ref.current = false;
-      register_canvas_sink(device._id, null);
+      register_canvas_sink(device._id, null, 'grid');
       if (canvas_el) {
         canvas_el.width = 0;
         canvas_el.height = 0;
       }
     };
-  }, [device._id, register_canvas_sink]);
+  }, [device._id, is_master, register_canvas_sink]);
 
   const is_offline = device.connection_status === 'offline';
   const can_control = !is_offline && !is_isolated_fb && Boolean(on_open_focus);
+  const can_slave =
+    !is_offline && !is_isolated_fb && !is_master && Boolean(on_toggle_slave);
   const slot_label =
     device.slot_number !== null
       ? String(device.slot_number).padStart(2, '0')
@@ -116,18 +124,38 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   return (
     <div
       className={cn(
-        'group flex flex-col overflow-hidden rounded-xl border bg-surface-card transition',
-        device.connection_status === 'online'
-          ? 'border-surface-border hover:border-primary'
-          : device.connection_status === 'busy'
-            ? 'border-amber-500/50'
-            : 'border-surface-border/60 opacity-80',
+        'group flex flex-col overflow-hidden rounded-xl bg-surface-card transition',
+        is_master
+          ? 'border-2 border-primary shadow-lg shadow-primary/25'
+          : is_slave
+            ? 'border-2 border-emerald-400 shadow-md shadow-emerald-500/20'
+            : device.connection_status === 'online'
+              ? 'border border-surface-border hover:border-primary'
+              : device.connection_status === 'busy'
+                ? 'border border-amber-500/50'
+                : 'border border-surface-border/60 opacity-80',
       )}
     >
-      {/* Header thẻ máy */}
-      <div className="flex items-center justify-between gap-1.5 border-b border-surface-border bg-surface px-2.5 py-1.5">
+      {/* Header thẻ máy + nút chọn Slave đồng bộ trực tiếp trên lưới */}
+      <div
+        className={cn(
+          'flex items-center justify-between gap-1 border-b border-surface-border px-2 py-1.5',
+          is_master
+            ? 'bg-primary/20'
+            : is_slave
+              ? 'bg-emerald-500/15'
+              : 'bg-surface',
+        )}
+      >
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded bg-primary/20 px-1 text-[11px] font-bold text-indigo-300">
+          <span
+            className={cn(
+              'inline-flex h-5 min-w-6 shrink-0 items-center justify-center rounded px-1 text-[11px] font-bold',
+              is_slave
+                ? 'bg-emerald-500/25 text-emerald-300'
+                : 'bg-primary/20 text-indigo-300',
+            )}
+          >
             {slot_label}
           </span>
           {device.group && (
@@ -139,25 +167,53 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
               )}
             />
           )}
-          <span className="truncate text-ellipsis text-xs font-medium text-white">
+          <span
+            className={cn(
+              'truncate text-ellipsis text-xs font-medium',
+              is_slave || is_master ? 'text-emerald-300' : 'text-white',
+            )}
+          >
             {device.name}
           </span>
         </div>
 
-        <span
-          className={cn(
-            'h-2 w-2 shrink-0 rounded-full',
-            device.connection_status === 'online'
-              ? 'bg-success'
-              : device.connection_status === 'busy'
-                ? 'bg-warning'
-                : 'bg-secondary-muted',
-          )}
-          title={`Trạng thái: ${device.connection_status}`}
-        />
+        {can_slave ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              on_toggle_slave?.(device);
+            }}
+            title="Chọn/Bỏ chọn máy này làm máy phụ nhận đồng bộ (Slave)"
+            className={cn(
+              'inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold transition',
+              is_slave
+                ? 'bg-emerald-500/25 text-emerald-200'
+                : 'text-secondary hover:bg-surface-card hover:text-white',
+            )}
+          >
+            {is_slave ? (
+              <CheckSquare className="h-3 w-3 shrink-0 text-emerald-400" />
+            ) : (
+              <Square className="h-3 w-3 shrink-0" />
+            )}
+            <span>Sync</span>
+          </button>
+        ) : (
+          <span
+            className={cn(
+              'h-2 w-2 shrink-0 rounded-full',
+              device.connection_status === 'online'
+                ? 'bg-success'
+                : device.connection_status === 'busy'
+                  ? 'bg-warning'
+                  : 'bg-secondary-muted',
+            )}
+          />
+        )}
       </div>
 
-      {/* Khung màn hình tỷ lệ điện thoại thực (bấm để phóng to 1080p & điều khiển đồng bộ) */}
+      {/* Khung màn hình điện thoại */}
       <div
         onClick={() => {
           if (can_control && on_open_focus) on_open_focus(device);
@@ -171,20 +227,21 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
           ref={canvas_ref}
           className={cn(
             'h-full w-full object-contain transition-opacity',
-            has_frame && !is_offline ? 'opacity-100' : 'opacity-20',
+            has_frame && !is_offline && !is_master ? 'opacity-100' : 'opacity-20',
           )}
         />
 
-        {can_control && (
-          <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-            <span className="inline-flex items-center gap-1 rounded-md bg-primary/90 px-2 py-1 text-[10px] font-semibold text-white shadow">
-              <Maximize2 className="h-3 w-3 shrink-0" />
-              <span>Điều khiển</span>
+        {is_master ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/95 p-3 text-center">
+            <span className="text-xs font-bold text-emerald-400">
+              {slot_label} • {device.model ?? 'Android'}
+            </span>
+            <MousePointerClick className="h-9 w-9 shrink-0 text-emerald-400" />
+            <span className="text-xs font-semibold text-emerald-400">
+              Đang điều khiển
             </span>
           </div>
-        )}
-
-        {is_isolated_fb ? (
+        ) : is_isolated_fb ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-950/90 p-2.5 text-center">
             <ShieldAlert className="h-5 w-5 shrink-0 text-warning" />
             <span className="text-[11px] font-semibold text-amber-200">
@@ -213,7 +270,6 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
         ) : null}
       </div>
 
-      {/* Footer thông số rút gọn (ẩn bớt ở chế độ 10 cột siêu đặc để thoáng mắt) */}
       {!compact_mode && (
         <div className="flex items-center justify-between border-t border-surface-border bg-surface/70 px-2.5 py-1 text-[10px] text-secondary">
           <span className="truncate text-ellipsis">

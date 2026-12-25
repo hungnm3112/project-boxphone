@@ -184,7 +184,7 @@ export function AdminShell({
           </span>
         </header>
 
-        <main className="grow p-4 sm:p-6 lg:p-8">{children}</main>
+        <main className="grow p-4 sm:p-5">{children}</main>
       </div>
 
       <ChangePasswordModal

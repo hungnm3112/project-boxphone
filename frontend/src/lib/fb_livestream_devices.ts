@@ -65,7 +65,18 @@ export function normalize_wall_filter_text(input: string): string {
 
 export function get_wall_grid_columns_class(
   columns: GridColumnDensity,
+  has_side_dock = false,
 ): string {
+  if (has_side_dock) {
+    if (columns === 6) {
+      return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-4 2xl:grid-cols-5';
+    }
+    if (columns === 10) {
+      return 'grid-cols-3 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7';
+    }
+    return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6';
+  }
+
   if (columns === 6) {
     return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
   }
