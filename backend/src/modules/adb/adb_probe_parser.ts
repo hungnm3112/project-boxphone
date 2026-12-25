@@ -86,3 +86,32 @@ export function parse_probe_output(
       : 100,
   };
 }
+
+export interface ParsedTransportLine {
+  transport_serial: string;
+  ip_address: string;
+  adb_port: number;
+  state: string;
+  model_hint: string | null;
+}
+
+export function parse_adb_devices_lines(raw_list: string): ParsedTransportLine[] {
+  const results: ParsedTransportLine[] = [];
+  for (const line of raw_list.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const match = /^(\d+\.\d+\.\d+\.\d+):(\d+)\s+(\S+)(.*)$/.exec(trimmed);
+    if (!match) continue;
+    const ip_address = match[1];
+    const adb_port = Number(match[2]);
+    const model_match = /model:(\S+)/.exec(match[4] ?? '');
+    results.push({
+      transport_serial: `${ip_address}:${adb_port}`,
+      ip_address,
+      adb_port,
+      state: match[3],
+      model_hint: model_match ? model_match[1].replace(/_/g, '-') : null,
+    });
+  }
+  return results;
+}

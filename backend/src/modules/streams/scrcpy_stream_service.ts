@@ -1,7 +1,18 @@
-import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { SubscribeGridPayload } from '../../types/streams_types';
+import { Subscription } from 'rxjs';
+import { RealtimeEventsBus } from '../../common/events/realtime_events_bus';
+import {
+  BinaryFrameSender,
+  SharedDeviceProducer,
+  SubscribeGridPayload,
+} from '../../types/streams_types';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbManagerService } from '../adb/adb_manager_service';
 import { Device, DeviceDocument } from '../devices/schemas/device_schema';
@@ -12,30 +23,7 @@ import {
   sanitize_device_id_list,
 } from './stream_frame_resizer';
 
-export type BinaryFrameSender = (binary_packet: Buffer) => void;
-
-interface SubscriberSlot {
-  fps: number;
-  max_size: number;
-  send_frame: BinaryFrameSender;
-}
-
-interface SharedDeviceProducer {
-  device_id: string;
-  serial: string;
-  mac_address: string | null;
-  ip_address: string;
-  adb_port: number;
-  subscribers: Map<string, SubscriberSlot>;
-  effective_fps: number;
-  effective_max_size: number;
-  timer: ReturnType<typeof setTimeout> | null;
-  in_flight: boolean;
-  stopped: boolean;
-  consecutive_failures: number;
-  last_packet: Buffer | null;
-  last_packet_at: number;
-}
+export type { BinaryFrameSender };
 
 /**
  * FDD-06: Multiplexed Grid Thumbnail Stream Producer (`2–5 FPS`, `max_size = 320px`).
@@ -47,6 +35,7 @@ interface SharedDeviceProducer {
 export class ScrcpyStreamService implements OnModuleDestroy {
   private readonly logger = new Logger(ScrcpyStreamService.name);
   private readonly producers = new Map<string, SharedDeviceProducer>();
+  private readonly guard_sub?: Subscription;
 
   constructor(
     @InjectModel(Device.name)
@@ -54,13 +43,32 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     private readonly blacklist_guard: AdbBlacklistGuard,
     private readonly adb_manager_service: AdbManagerService,
     private readonly system_settings_service: SystemSettingsService,
-  ) {}
+    @Optional() realtime_events_bus?: RealtimeEventsBus,
+  ) {
+    this.guard_sub = realtime_events_bus
+      ?.on_livestream_guard_changed()
+      .subscribe((enabled) => {
+        if (enabled) {
+          this.purge_blacklisted_producers();
+        }
+      });
+  }
 
   onModuleDestroy(): void {
+    this.guard_sub?.unsubscribe();
     for (const producer of this.producers.values()) {
       this.stop_producer(producer);
     }
     this.producers.clear();
+  }
+
+  private purge_blacklisted_producers(): void {
+    for (const [device_id, producer] of this.producers.entries()) {
+      if (this.blacklist_guard.is_device_blacklisted(producer)) {
+        this.stop_producer(producer);
+        this.producers.delete(device_id);
+      }
+    }
   }
 
   get_active_producer_count(): number {
@@ -270,7 +278,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       if (!producer.stopped && producer.subscribers.size > 0) {
         const target_interval_ms = Math.round(1000 / producer.effective_fps);
         const base_delay = Math.max(40, target_interval_ms - (Date.now() - started_at));
-        const next_delay = producer.consecutive_failures >= 3 ? 4000 : base_delay;
+        const next_delay = producer.consecutive_failures >= 3 ? 1500 : base_delay;
         this.schedule_capture(producer, next_delay);
       }
     }

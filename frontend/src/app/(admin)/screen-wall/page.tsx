@@ -44,6 +44,9 @@ export default async function ScreenWallPage() {
   const default_max_size = settings_res.success
     ? settings_res.data.grid_max_size
     : 320;
+  const initial_guard_enabled = settings_res.success
+    ? (settings_res.data.livestream_guard_enabled ?? true)
+    : true;
 
   return (
     <ScreenWallClient
@@ -51,6 +54,7 @@ export default async function ScreenWallPage() {
       groups={groups_res.success ? groups_res.data : []}
       default_fps={default_fps}
       default_max_size={default_max_size}
+      initial_guard_enabled={initial_guard_enabled}
     />
   );
 }

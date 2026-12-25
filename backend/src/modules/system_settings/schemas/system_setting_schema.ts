@@ -43,6 +43,9 @@ export class SystemSetting {
   @Prop({ type: Number, required: true, default: 20 })
   heartbeat_interval_sec!: number;
 
+  @Prop({ type: Boolean, required: true, default: true })
+  livestream_guard_enabled!: boolean;
+
   @Prop({ type: Number, required: true, default: 1, index: true })
   status!: number;
 

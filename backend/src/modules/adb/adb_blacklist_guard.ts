@@ -65,7 +65,7 @@ export interface BlacklistCheckInput {
 
 @Injectable()
 export class AdbBlacklistGuard {
-  private readonly is_disabled: boolean;
+  private is_disabled: boolean;
   private readonly blocked_serials: Set<string>;
   private readonly blocked_macs: Set<string>;
   private readonly blocked_ips: Set<string>;
@@ -102,6 +102,14 @@ export class AdbBlacklistGuard {
     this.blocked_ips = new Set(
       ip_list.map((ip) => ip.trim().split(':')[0]),
     );
+  }
+
+  is_guard_enabled(): boolean {
+    return !this.is_disabled;
+  }
+
+  set_guard_enabled(enabled: boolean): void {
+    this.is_disabled = !enabled;
   }
 
   /**

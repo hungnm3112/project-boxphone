@@ -1,6 +1,7 @@
 import { DevicesClient } from '@/components/devices/devices_client';
 import { apiGet } from '@/lib/api';
 import type { PaginatedData } from '@/types/api';
+import type { SystemSettingItem } from '@/types/auth';
 import type {
   DeviceGroupLookup,
   DeviceItem,
@@ -25,7 +26,7 @@ export default async function DevicesPage({
 }) {
   const sp = await searchParams;
 
-  const [devices_res, stats_res, groups_res] = await Promise.all([
+  const [devices_res, stats_res, groups_res, settings_res] = await Promise.all([
     apiGet<PaginatedData<DeviceItem>>('/devices', {
       query: {
         page: sp.page ?? '1',
@@ -46,6 +47,9 @@ export default async function DevicesPage({
     apiGet<DeviceGroupLookup[]>('/device-groups/lookup', {
       tags: ['device-groups'],
     }),
+    apiGet<SystemSettingItem>('/system-settings', {
+      tags: ['system-settings'],
+    }),
   ]);
 
   if (!devices_res.success) {
@@ -61,6 +65,11 @@ export default async function DevicesPage({
           : { total: 0, online: 0, offline: 0, busy: 0 }
       }
       group_lookup={groups_res.success ? groups_res.data : []}
+      guard_enabled={
+        settings_res.success
+          ? (settings_res.data.livestream_guard_enabled ?? true)
+          : true
+      }
     />
   );
 }

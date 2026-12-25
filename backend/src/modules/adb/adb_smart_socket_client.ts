@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Socket } from 'net';
+import { AdbDaemonBootstrapper } from './adb_daemon_bootstrapper';
+import { parse_adb_devices_lines } from './adb_probe_parser';
 
 export interface AdbTransportEntry {
   transport_serial: string;
@@ -25,7 +27,10 @@ function encode_adb_packet(payload: string): Buffer {
 export class AdbSmartSocketClient {
   private readonly server_ports: number[];
 
-  constructor(private readonly config_service: ConfigService) {
+  constructor(
+    private readonly config_service: ConfigService,
+    @Optional() private readonly daemon_bootstrapper?: AdbDaemonBootstrapper,
+  ) {
     const raw_ports =
       this.config_service.get<string>('ADB_SERVER_PORTS') ?? '5037,5038';
     const parsed = raw_ports
@@ -89,6 +94,7 @@ export class AdbSmartSocketClient {
    * List all currently connected TCP `:5555` devices across configured local ADB server ports.
    */
   async list_connected_transports(): Promise<Map<string, AdbTransportEntry>> {
+    await this.daemon_bootstrapper?.ensure_primary_daemon();
     const transport_map = new Map<string, AdbTransportEntry>();
 
     for (const server_port of this.server_ports) {
@@ -97,40 +103,15 @@ export class AdbSmartSocketClient {
         'host:devices-l',
         1500,
       );
-      if (!raw_list) {
-        continue;
-      }
+      if (!raw_list) continue;
 
-      const lines = raw_list.split(/\r?\n/);
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) {
-          continue;
-        }
-        const match = /^(\d+\.\d+\.\d+\.\d+):(\d+)\s+(\S+)(.*)$/.exec(trimmed);
-        if (!match) {
-          continue;
-        }
-
-        const ip_address = match[1];
-        const adb_port = Number(match[2]);
-        const state = match[3];
-        const meta = match[4] ?? '';
-        const model_match = /model:(\S+)/.exec(meta);
-        const transport_serial = `${ip_address}:${adb_port}`;
-
+      for (const item of parse_adb_devices_lines(raw_list)) {
         if (
-          !transport_map.has(transport_serial) ||
-          state === 'device'
+          !transport_map.has(item.transport_serial) ||
+          item.state === 'device'
         ) {
-          transport_map.set(transport_serial, {
-            transport_serial,
-            ip_address,
-            adb_port,
-            state,
-            model_hint: model_match
-              ? model_match[1].replace(/_/g, '-')
-              : null,
+          transport_map.set(item.transport_serial, {
+            ...item,
             adb_server_port: server_port,
           });
         }

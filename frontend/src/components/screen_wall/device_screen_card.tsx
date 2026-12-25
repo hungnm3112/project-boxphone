@@ -1,7 +1,7 @@
 'use client';
 
 import { memo, useEffect, useRef, useState } from 'react';
-import { Battery, Loader2, PauseCircle, WifiOff } from 'lucide-react';
+import { Battery, Loader2, PauseCircle, ShieldAlert, WifiOff } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { get_group_dot_class } from '@/lib/group_colors';
 import type { DeviceItem } from '@/types/devices';
@@ -13,11 +13,13 @@ import type {
 export const DeviceScreenCard = memo(function DeviceScreenCard({
   device,
   is_paused,
+  is_isolated_fb = false,
   compact_mode,
   register_canvas_sink,
 }: {
   device: DeviceItem;
   is_paused: boolean;
+  is_isolated_fb?: boolean;
   compact_mode: boolean;
   register_canvas_sink: (
     device_id: string,
@@ -154,7 +156,14 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
           )}
         />
 
-        {is_offline ? (
+        {is_isolated_fb ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-950/90 p-2.5 text-center">
+            <ShieldAlert className="h-5 w-5 shrink-0 text-warning" />
+            <span className="text-[11px] font-semibold text-amber-200">
+              Đang cách ly Livestream FB
+            </span>
+          </div>
+        ) : is_offline ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-950/85 p-2 text-center">
             <WifiOff className="h-5 w-5 shrink-0 text-secondary-muted" />
             <span className="text-[11px] font-medium text-secondary">

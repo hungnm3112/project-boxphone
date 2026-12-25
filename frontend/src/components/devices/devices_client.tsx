@@ -6,6 +6,7 @@ import {
   Loader2,
   Radar,
   ShieldAlert,
+  ShieldCheck,
   Smartphone,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/common/confirm_modal';
@@ -31,10 +32,12 @@ export function DevicesClient({
   paginated_devices,
   stats,
   group_lookup,
+  guard_enabled = true,
 }: {
   paginated_devices: PaginatedData<DeviceItem>;
   stats: DeviceStatistics;
   group_lookup: DeviceGroupLookup[];
+  guard_enabled?: boolean;
 }) {
   const search_params = useSearchParams();
   const { show_success, show_error } = use_toast();
@@ -139,13 +142,23 @@ export function DevicesClient({
         </button>
       </div>
 
-      <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
-        <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
-        <span>
-          Chế độ Bảo vệ Livestream (Blacklist 3 tầng) đang bật: Tự động bỏ qua
-          không can thiệp 8 máy nhóm FB (01, 04, 07, 09, 15, 31, 32, 35).
-        </span>
-      </div>
+      {guard_enabled ? (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+          <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
+          <span>
+            Chế độ Bảo vệ Livestream (Blacklist 3 tầng) đang BẬT: Tự động bỏ qua
+            không can thiệp 8 máy nhóm FB (01, 04, 07, 09, 15, 31, 32, 35).
+          </span>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
+          <ShieldCheck className="h-4 w-4 shrink-0 text-success" />
+          <span>
+            Chế độ Cách ly 8 máy FB đang TẮT: Quét mạng LAN sẽ nhận diện đầy đủ
+            toàn bộ 38/38 máy trong dàn BoxPhone.
+          </span>
+        </div>
+      )}
 
       <DeviceStatsCards stats={stats} />
 

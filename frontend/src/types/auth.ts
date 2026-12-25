@@ -45,6 +45,7 @@ export interface SystemSettingItem {
   focus_max_size: number;
   focus_bitrate: number;
   heartbeat_interval_sec: number;
+  livestream_guard_enabled?: boolean;
   status: number;
   createdAt: string;
   updatedAt: string;
@@ -59,4 +60,5 @@ export interface UpdateSystemSettingPayload {
   focus_max_size: number;
   focus_bitrate: number;
   heartbeat_interval_sec: number;
+  livestream_guard_enabled?: boolean;
 }

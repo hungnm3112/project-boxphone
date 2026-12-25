@@ -1,10 +1,12 @@
 import {
+  IsBoolean,
   IsInt,
   IsNotEmpty,
+  IsOptional,
   IsString,
   Max,
   Min,
-   registerDecorator,
+  registerDecorator,
   ValidationArguments,
   ValidationOptions,
 } from 'class-validator';
@@ -116,4 +118,8 @@ export class CreateSystemSettingDto {
   @Min(10, { message: 'Chu kỳ Watchdog tối thiểu 10 giây' })
   @Max(300, { message: 'Chu kỳ Watchdog tối đa 300 giây' })
   heartbeat_interval_sec!: number;
+
+  @IsOptional()
+  @IsBoolean({ message: 'Cờ cách ly bảo vệ Livestream FB phải là kiểu boolean' })
+  livestream_guard_enabled?: boolean;
 }

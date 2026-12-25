@@ -6,8 +6,11 @@ import {
   Loader2,
   Pause,
   Play,
+  Radar,
   RefreshCw,
   Search,
+  ShieldAlert,
+  ShieldOff,
   Wifi,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -36,6 +39,11 @@ export function ScreenWallToolbar({
   on_change_fps,
   is_paused,
   on_toggle_pause,
+  is_scanning,
+  on_quick_scan_lan,
+  guard_enabled,
+  is_toggling_guard,
+  on_toggle_guard,
   is_refreshing,
   on_refresh_devices,
   conn_state,
@@ -56,6 +64,11 @@ export function ScreenWallToolbar({
   on_change_fps: (next_fps: GridFpsOption) => void;
   is_paused: boolean;
   on_toggle_pause: () => void;
+  is_scanning: boolean;
+  on_quick_scan_lan: () => void;
+  guard_enabled: boolean;
+  is_toggling_guard: boolean;
+  on_toggle_guard: () => void;
   is_refreshing: boolean;
   on_refresh_devices: () => void;
   conn_state: WsStreamConnectionState;
@@ -67,8 +80,8 @@ export function ScreenWallToolbar({
 
   return (
     <div className="space-y-3 rounded-xl border border-surface-border bg-surface-card p-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Trạng thái kết nối WebSocket & Băng thông LAN */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        {/* Trạng thái WS Binary & Băng thông LAN */}
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span
             className={cn(
@@ -107,15 +120,57 @@ export function ScreenWallToolbar({
           </span>
         </div>
 
-        {/* Nút Tạm dừng / Tiếp tục & Làm mới danh sách */}
+        {/* Cụm điều khiển nhanh: Công tắc Cách ly 8 máy FB + Quét nhanh LAN + Tạm dừng + Làm mới */}
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={is_toggling_guard}
+            onClick={on_toggle_guard}
+            className={cn(
+              'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60',
+              guard_enabled
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                : 'border-surface-border bg-surface text-slate-300 hover:border-primary hover:text-white',
+            )}
+            title="Bật khi đang Livestream Xiaowei để cách ly 8 máy nhóm FB; Tắt ngoài giờ Livestream để xem đủ 38/38 máy"
+          >
+            {is_toggling_guard ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            ) : guard_enabled ? (
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-warning" />
+            ) : (
+              <ShieldOff className="h-3.5 w-3.5 shrink-0 text-secondary" />
+            )}
+            <span>
+              {guard_enabled
+                ? 'Cách ly 8 máy FB: BẬT'
+                : 'Cách ly 8 máy FB: TẮT (38/38)'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={is_scanning}
+            onClick={on_quick_scan_lan}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-success px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {is_scanning ? (
+              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+            ) : (
+              <Radar className="h-3.5 w-3.5 shrink-0" />
+            )}
+            <span>
+              {is_scanning ? 'Đang quét LAN...' : 'Quét nhanh LAN (:5555)'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={on_toggle_pause}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition',
               is_paused
-                ? 'bg-success text-white hover:opacity-90'
+                ? 'bg-primary text-white hover:bg-primary-hover'
                 : 'border border-surface-border bg-surface text-amber-300 hover:border-warning',
             )}
           >
@@ -127,7 +182,7 @@ export function ScreenWallToolbar({
             ) : (
               <>
                 <Pause className="h-3.5 w-3.5 shrink-0" />
-                <span>Tạm dừng luồng</span>
+                <span>Tạm dừng</span>
               </>
             )}
           </button>
@@ -136,7 +191,7 @@ export function ScreenWallToolbar({
             type="button"
             disabled={is_refreshing}
             onClick={on_refresh_devices}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-surface-border bg-surface px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-primary hover:text-white disabled:cursor-not-allowed disabled:opacity-60"
           >
             {is_refreshing ? (
               <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
@@ -176,7 +231,7 @@ export function ScreenWallToolbar({
           </select>
         </div>
 
-        <div className="flex items-center justify-between gap-2 lg:col-span-5 lg:justify-end">
+        <div className="flex flex-wrap items-center justify-between gap-2 lg:col-span-5 lg:justify-end">
           <button
             type="button"
             onClick={on_toggle_online_only}
@@ -191,7 +246,6 @@ export function ScreenWallToolbar({
             <span>Chỉ Online</span>
           </button>
 
-          {/* Mật độ cột: 6 / 8 / 10 máy/hàng */}
           <div className="inline-flex items-center rounded-lg border border-surface-border bg-surface p-0.5">
             {DENSITY_OPTIONS.map((col) => (
               <button
@@ -211,7 +265,6 @@ export function ScreenWallToolbar({
             ))}
           </div>
 
-          {/* Tốc độ FPS Thumbnail */}
           <div className="inline-flex items-center rounded-lg border border-surface-border bg-surface p-0.5">
             {FPS_OPTIONS.map((f) => (
               <button

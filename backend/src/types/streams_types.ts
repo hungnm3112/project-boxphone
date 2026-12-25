@@ -51,3 +51,28 @@ export interface WsOutgoingMessage<T = unknown> {
   event: string;
   data: T;
 }
+
+export type BinaryFrameSender = (binary_packet: Buffer) => void;
+
+export interface SubscriberSlot {
+  fps: number;
+  max_size: number;
+  send_frame: BinaryFrameSender;
+}
+
+export interface SharedDeviceProducer {
+  device_id: string;
+  serial: string;
+  mac_address: string | null;
+  ip_address: string;
+  adb_port: number;
+  subscribers: Map<string, SubscriberSlot>;
+  effective_fps: number;
+  effective_max_size: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  in_flight: boolean;
+  stopped: boolean;
+  consecutive_failures: number;
+  last_packet: Buffer | null;
+  last_packet_at: number;
+}
