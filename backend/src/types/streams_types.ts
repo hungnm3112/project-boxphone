@@ -34,6 +34,40 @@ export interface UnsubscribeGridPayload {
   device_ids: string[];
 }
 
+export interface SubscribeFocusPayload {
+  master_device_id: string;
+  slave_device_ids?: string[];
+  fps?: number;
+  max_size?: number;
+  bitrate?: number;
+}
+
+export interface UnsubscribeFocusPayload {
+  master_device_id?: string;
+}
+
+export type ControlInputActionType =
+  | 'tap'
+  | 'swipe'
+  | 'touch_down'
+  | 'touch_move'
+  | 'touch_up'
+  | 'key_event'
+  | 'paste_text';
+
+export interface ControlInputPayload {
+  master_device_id: string;
+  slave_device_ids?: string[];
+  action_type: ControlInputActionType;
+  x_ratio?: number | null;
+  y_ratio?: number | null;
+  end_x_ratio?: number | null;
+  end_y_ratio?: number | null;
+  duration_ms?: number | null;
+  key_code?: number | null;
+  unicode_text?: string | null;
+}
+
 export interface DeviceStatusChangedPayload {
   device_id: string;
   connection_status: 'online' | 'offline' | 'busy';
@@ -57,6 +91,7 @@ export type BinaryFrameSender = (binary_packet: Buffer) => void;
 export interface SubscriberSlot {
   fps: number;
   max_size: number;
+  is_focus?: boolean;
   send_frame: BinaryFrameSender;
 }
 

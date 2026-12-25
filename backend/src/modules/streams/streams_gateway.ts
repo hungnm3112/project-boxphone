@@ -15,15 +15,12 @@ import { RealtimeEventsBus } from '../../common/events/realtime_events_bus';
 import {
   STREAM_WS_PATH,
   StreamTicketRecord,
-  SubscribeGridPayload,
-  UnsubscribeGridPayload,
-  WsIncomingMessage,
   WsOutgoingMessage,
 } from '../../types/streams_types';
-import { ScrcpyStreamService } from './scrcpy_stream_service';
 import { StreamTicketService } from './stream_ticket_service';
+import { StreamWsRouter } from './stream_ws_router';
 
-const MAX_CLIENT_BUFFER_BYTES = 1_572_864; // 1.5 MB ngưỡng chống nghẽn RAM
+const MAX_CLIENT_BUFFER_BYTES = 2_097_152; // 2 MB ngưỡng chống nghẽn RAM
 
 interface ConnectedStreamClient {
   client_id: string;
@@ -64,7 +61,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
     private readonly http_adapter_host: HttpAdapterHost,
     private readonly config_service: ConfigService,
     private readonly stream_ticket_service: StreamTicketService,
-    private readonly scrcpy_stream_service: ScrcpyStreamService,
+    private readonly stream_ws_router: StreamWsRouter,
     private readonly realtime_events_bus: RealtimeEventsBus,
   ) {
     const raw_origins =
@@ -106,7 +103,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
       this.http_server.off('upgrade', this.upgrade_handler);
     }
     for (const client of this.clients.values()) {
-      this.scrcpy_stream_service.remove_client(client.client_id);
+      this.stream_ws_router.on_client_disconnected(client.client_id);
       client.ws.terminate();
     }
     this.clients.clear();
@@ -190,12 +187,15 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
           : Buffer.isBuffer(raw)
             ? raw.toString('utf8')
             : Buffer.concat(raw as Buffer[]).toString('utf8');
-      void this.handle_client_text_message(entry, text, send_binary);
+      void this.stream_ws_router.route_text_message(
+        { client_id, ws, ticket, send_binary },
+        text,
+      );
     });
 
     const cleanup = () => {
       if (this.clients.delete(client_id)) {
-        this.scrcpy_stream_service.remove_client(client_id);
+        this.stream_ws_router.on_client_disconnected(client_id);
       }
     };
 
@@ -205,58 +205,13 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
       cleanup();
     });
 
-    this.send_json(ws, {
-      event: 'stream:connected',
-      data: { client_id, username: ticket.username },
-    });
-  }
-
-  private async handle_client_text_message(
-    client: ConnectedStreamClient,
-    raw_text: string,
-    send_binary: (packet: Buffer) => void,
-  ): Promise<void> {
-    let parsed: WsIncomingMessage | null = null;
-    try {
-      parsed = JSON.parse(raw_text) as WsIncomingMessage;
-    } catch {
-      this.send_json(client.ws, {
-        event: 'stream:error',
-        data: { code: 'INVALID_JSON', message: 'Gói tin JSON không hợp lệ' },
-      });
-      return;
-    }
-    if (!parsed || typeof parsed.event !== 'string') return;
-
-    if (parsed.event === 'stream:subscribe_grid') {
-      const result = await this.scrcpy_stream_service.subscribe_grid(
-        client.client_id,
-        (parsed.data ?? {}) as SubscribeGridPayload,
-        send_binary,
-      );
-      this.send_json(client.ws, {
-        event: 'stream:subscribed_grid',
-        data: result,
-      });
-      return;
-    }
-
-    if (parsed.event === 'stream:unsubscribe_grid') {
-      const payload = (parsed.data ?? {}) as UnsubscribeGridPayload;
-      const removed = this.scrcpy_stream_service.unsubscribe_grid(
-        client.client_id,
-        payload.device_ids ?? [],
-      );
-      this.send_json(client.ws, {
-        event: 'stream:unsubscribed_grid',
-        data: { removed },
-      });
-    }
-  }
-
-  private send_json<T>(ws: WebSocket, msg: WsOutgoingMessage<T>): void {
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(msg));
+      ws.send(
+        JSON.stringify({
+          event: 'stream:connected',
+          data: { client_id, username: ticket.username },
+        }),
+      );
     }
   }
 
@@ -264,7 +219,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
     for (const [client_id, client] of this.clients.entries()) {
       if (!client.is_alive) {
         this.clients.delete(client_id);
-        this.scrcpy_stream_service.remove_client(client_id);
+        this.stream_ws_router.on_client_disconnected(client_id);
         client.ws.terminate();
         continue;
       }
