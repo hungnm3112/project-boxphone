@@ -22,7 +22,9 @@ function to_hex_byte(n: number): string {
   return n.toString(16).padStart(2, '0');
 }
 
-export function extract_sps_codec_string(data: Uint8Array): string | null {
+export function extract_sps_info(
+  data: Uint8Array,
+): { codec: string; sps_sig: string } | null {
   for (let i = 0; i < data.length - 7; i++) {
     if (data[i] !== 0 || data[i + 1] !== 0) continue;
     let nal_offset = -1;
@@ -38,11 +40,24 @@ export function extract_sps_codec_string(data: Uint8Array): string | null {
       const p = to_hex_byte(data[nal_offset + 1]);
       const c = to_hex_byte(data[nal_offset + 2]);
       const l = to_hex_byte(data[nal_offset + 3]);
-      return `avc1.${p}${c}${l}`;
+      let end = Math.min(data.length, nal_offset + 32);
+      for (let k = nal_offset + 4; k < end - 3; k++) {
+        if (data[k] === 0 && data[k + 1] === 0 && (data[k + 2] === 1 || (data[k + 2] === 0 && data[k + 3] === 1))) {
+          end = k;
+          break;
+        }
+      }
+      let sig = '';
+      for (let k = nal_offset; k < end; k++) sig += to_hex_byte(data[k]);
+      return { codec: `avc1.${p}${c}${l}`, sps_sig: sig };
     }
     i = nal_offset;
   }
   return null;
+}
+
+export function extract_sps_codec_string(data: Uint8Array): string | null {
+  return extract_sps_info(data)?.codec ?? null;
 }
 
 export function annexb_has_idr_keyframe(data: Uint8Array): boolean {
@@ -62,39 +77,49 @@ export function annexb_has_idr_keyframe(data: Uint8Array): boolean {
 export class H264WebCodecsCanvasPlayer {
   private decoder: VideoDecoder | null = null;
   private active_codec: string | null = null;
+  private active_sps_sig: string | null = null;
   private needs_keyframe = true;
+  private resync_timer: ReturnType<typeof setTimeout> | null = null;
   private timestamp_us = 0;
   private disposed = false;
 
   constructor(
     private readonly get_canvas: () => HTMLCanvasElement | null,
     private readonly on_first_frame: () => void,
+    private readonly on_request_resync?: () => void,
   ) {}
 
   feed_annexb_packet(nal_bytes: Uint8Array): void {
     if (this.disposed || !is_h264_webcodecs_supported()) return;
 
-    const sps_codec = extract_sps_codec_string(nal_bytes);
+    const sps = extract_sps_info(nal_bytes);
     const is_key = annexb_has_idr_keyframe(nal_bytes);
 
     if (
       !this.decoder ||
       this.decoder.state === 'closed' ||
-      (sps_codec && sps_codec !== this.active_codec)
+      (sps && sps.sps_sig !== this.active_sps_sig)
     ) {
-      this.recreate_decoder(sps_codec ?? 'avc1.42001f');
+      this.recreate_decoder(
+        sps?.codec ?? this.active_codec ?? 'avc1.42001f',
+        sps?.sps_sig ?? this.active_sps_sig,
+      );
     }
 
     if (!this.decoder || this.decoder.state !== 'configured') return;
 
     if (this.needs_keyframe) {
-      if (!is_key) return;
+      if (!is_key) {
+        this.arm_resync_watchdog();
+        return;
+      }
       this.needs_keyframe = false;
+      this.clear_resync_watchdog();
     }
 
-    // Nếu tab bị lag tạm thời, bỏ bớt P-frame trung gian để không bao giờ bị trễ dồn hàng đợi
-    if (!is_key && this.decoder.decodeQueueSize > 3) {
-      this.needs_keyframe = true;
+    // Ngưỡng an toàn 24 frame (~400ms @ 60fps) chỉ kích hoạt khi tab bị treo nền, tuyệt đối không rớt P-frame khi xem TikTok/YouTube!
+    if (!is_key && this.decoder.decodeQueueSize > 24) {
+      this.mark_needs_keyframe();
       return;
     }
 
@@ -107,12 +132,13 @@ export class H264WebCodecsCanvasPlayer {
       });
       this.decoder.decode(chunk);
     } catch {
-      this.needs_keyframe = true;
+      this.mark_needs_keyframe();
     }
   }
 
   dispose(): void {
     this.disposed = true;
+    this.clear_resync_watchdog();
     if (this.decoder && this.decoder.state !== 'closed') {
       try {
         this.decoder.close();
@@ -123,7 +149,29 @@ export class H264WebCodecsCanvasPlayer {
     this.decoder = null;
   }
 
-  private recreate_decoder(codec: string): void {
+  private mark_needs_keyframe(): void {
+    this.needs_keyframe = true;
+    this.arm_resync_watchdog();
+  }
+
+  private arm_resync_watchdog(): void {
+    if (this.resync_timer || this.disposed || !this.on_request_resync) return;
+    this.resync_timer = setTimeout(() => {
+      this.resync_timer = null;
+      if (!this.disposed && this.needs_keyframe) {
+        this.on_request_resync?.();
+      }
+    }, 1200);
+  }
+
+  private clear_resync_watchdog(): void {
+    if (this.resync_timer) {
+      clearTimeout(this.resync_timer);
+      this.resync_timer = null;
+    }
+  }
+
+  private recreate_decoder(codec: string, sps_sig: string | null): void {
     if (this.decoder && this.decoder.state !== 'closed') {
       try {
         this.decoder.close();
@@ -156,7 +204,7 @@ export class H264WebCodecsCanvasPlayer {
           }
         },
         error: () => {
-          this.needs_keyframe = true;
+          this.mark_needs_keyframe();
         },
       });
 
@@ -165,6 +213,7 @@ export class H264WebCodecsCanvasPlayer {
         optimizeForLatency: true,
       });
       this.active_codec = codec;
+      this.active_sps_sig = sps_sig;
       this.needs_keyframe = true;
     } catch {
       this.decoder = null;
@@ -175,6 +224,7 @@ export class H264WebCodecsCanvasPlayer {
 export function create_dual_codec_frame_handler(params: {
   get_canvas: () => HTMLCanvasElement | null;
   on_first_frame: () => void;
+  on_request_resync?: () => void;
 }): {
   handle_frame: (frame: DecodedBinaryStreamFrame) => void;
   dispose: () => void;
@@ -184,6 +234,7 @@ export function create_dual_codec_frame_handler(params: {
   const h264_player = new H264WebCodecsCanvasPlayer(
     params.get_canvas,
     params.on_first_frame,
+    params.on_request_resync,
   );
 
   return {

@@ -12,8 +12,10 @@ import {
   encode_scrcpy_touch_event,
 } from './scrcpy_control_encoder';
 import {
+  abort_active_session_swipe,
   ActiveScrcpySession,
   attach_scrcpy_h264_parser,
+  run_serialized_session_swipe,
   ScrcpyTargetDescriptor,
   teardown_scrcpy_session,
 } from './scrcpy_h264_stream_reader';
@@ -57,6 +59,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     max_fps: number;
     max_size: number;
     bitrate: number;
+    force_fresh?: boolean;
     send_frame: BinaryFrameSender;
   }): Promise<boolean> {
     if (this.blacklist_guard.is_device_blacklisted(params.device)) {
@@ -64,13 +67,18 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     }
 
     const existing = this.sessions.get(params.device.device_id);
-    // Nếu đang ở chế độ Slave bitrate thấp (<= 400px) thì nâng cấp lên phiên Master 960p/60fps
-    if (existing && !existing.closed && existing.video_height >= 600) {
+    // Chỉ tái sử dụng ngay nếu chưa có P-frame làm lệch ảnh so với IDR keyframe cuối, tránh đọng ảnh cũ (như màn TikTok cũ)!
+    if (
+      existing &&
+      !existing.closed &&
+      !params.force_fresh &&
+      existing.video_height >= 600 &&
+      !existing.has_delta_since_keyframe &&
+      existing.last_keyframe_packet
+    ) {
       existing.viewers.set(params.client_id, params.send_frame);
       existing.control_holders.add(params.client_id);
-      if (existing.last_keyframe_packet) {
-        params.send_frame(existing.last_keyframe_packet);
-      }
+      params.send_frame(existing.last_keyframe_packet);
       return true;
     }
     if (existing && !existing.closed) {
@@ -78,9 +86,9 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     }
 
     const started = await this.ensure_session_started(params.device, {
-      max_size: Math.min(1080, Math.max(720, params.max_size)),
+      max_size: Math.min(960, Math.max(640, params.max_size)),
       max_fps: Math.min(60, Math.max(30, params.max_fps)),
-      bitrate: Math.min(6_000_000, Math.max(2_000_000, params.bitrate)),
+      bitrate: Math.min(4_000_000, Math.max(1_800_000, params.bitrate)),
     });
     if (!started) return false;
 
@@ -141,6 +149,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
   ): boolean {
     const s = this.sessions.get(device_id);
     if (!s || s.closed || s.control_socket.destroyed) return false;
+    if (action === 'down') abort_active_session_swipe(s);
     return s.control_socket.write(
       encode_scrcpy_touch_event({
         action,
@@ -150,6 +159,15 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
         video_height: s.video_height,
       }),
     );
+  }
+
+  inject_smooth_swipe(
+    device_id: string,
+    params: { x0: number; y0: number; x1: number; y1: number; duration_ms: number },
+  ): boolean {
+    const s = this.sessions.get(device_id);
+    if (!s || s.closed || s.control_socket.destroyed) return false;
+    return run_serialized_session_swipe(s, params);
   }
 
   inject_keycode(device_id: string, key_code: number): boolean {
@@ -185,23 +203,12 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     if (!server_port) return null;
 
     const transport_serial = `${device.ip_address}:${device.adb_port}`;
-    const pushed = await this.tunnel.ensure_scrcpy_jar_pushed(
-      server_port,
-      transport_serial,
-    );
-    if (!pushed) return null;
+    if (!(await this.tunnel.ensure_scrcpy_jar_pushed(server_port, transport_serial))) {
+      return null;
+    }
+    await this.tunnel.kill_stale_boxphone_scrcpy(server_port, transport_serial);
 
-    await this.tunnel
-      .open_raw_device_service(
-        server_port,
-        transport_serial,
-        'shell:pkill -f com.genymobile.scrcpy.Server >/dev/null 2>&1 || true',
-        1200,
-      )
-      .then((c) => c.socket.destroy())
-      .catch(() => undefined);
-
-    const launch_cmd = `shell:CLASSPATH=${REMOTE_SCRCPY_JAR_PATH} app_process / com.genymobile.scrcpy.Server 1.25 log_level=error max_size=${opts.max_size} bit_rate=${opts.bitrate} max_fps=${opts.max_fps} tunnel_forward=true control=true send_dummy_byte=true send_device_meta=true send_frame_meta=true`;
+    const launch_cmd = `shell:CLASSPATH=${REMOTE_SCRCPY_JAR_PATH} app_process / com.genymobile.scrcpy.Server 1.25 log_level=error max_size=${opts.max_size} bit_rate=${opts.bitrate} max_fps=${opts.max_fps} tunnel_forward=true control=true cleanup=false codec_options=i-frame-interval=1 send_dummy_byte=true send_device_meta=true send_frame_meta=true`;
 
     try {
       const proc = await this.tunnel.open_raw_device_service(
@@ -263,6 +270,8 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
         video_height: device.screen_height || 2220,
         sps_pps_config: null,
         last_keyframe_packet: null,
+        has_delta_since_keyframe: false,
+        active_swipe: null,
         viewers: new Map(),
         control_holders: new Set(),
         clipboard_seq: 0n,
@@ -274,10 +283,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
       return session;
     } catch (err: unknown) {
       this.logger.warn(
-        {
-          device_id: device.device_id,
-          err: err instanceof Error ? err.message : 'spawn error',
-        },
+        { device_id: device.device_id, err: err instanceof Error ? err.message : 'err' },
         'Failed to start scrcpy H.264 focus session',
       );
       return null;

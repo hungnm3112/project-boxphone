@@ -44,6 +44,7 @@ export function FocusSideDock({
     slave_device_ids?: string[],
     focus_fps?: number,
     focus_max_size?: number,
+    force_fresh?: boolean,
   ) => void;
   unsubscribe_focus_stream: (master_device_id?: string) => void;
   send_control_input: (payload: WsControlInputPayload) => boolean;
@@ -70,7 +71,7 @@ export function FocusSideDock({
   slaves_ref.current = valid_slave_ids;
 
   useEffect(() => {
-    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 960);
+    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 800, false);
     return () => {
       unsubscribe_focus_stream(master_device._id);
     };
@@ -82,6 +83,9 @@ export function FocusSideDock({
         master_device={master_device}
         slave_ids={valid_slave_ids}
         register_canvas_sink={register_canvas_sink}
+        on_request_resync={() => {
+          subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 800, true);
+        }}
         on_dispatch_input={(payload) => {
           send_control_input(payload);
         }}

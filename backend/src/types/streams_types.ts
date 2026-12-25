@@ -41,6 +41,7 @@ export interface SubscribeFocusPayload {
   max_size?: number;
   bitrate?: number;
   prefer_jpeg?: boolean;
+  force_fresh?: boolean;
 }
 
 export interface UnsubscribeFocusPayload {

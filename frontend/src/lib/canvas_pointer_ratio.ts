@@ -108,7 +108,7 @@ export function attach_canvas_wheel_scroll(
     if (Math.abs(evt.deltaY) < 4) return;
     evt.preventDefault();
     const now = performance.now();
-    if (now - last_wheel_at < 125) return;
+    if (now - last_wheel_at < 150) return;
     last_wheel_at = now;
 
     const pt = compute_contained_canvas_ratio(evt.clientX, evt.clientY, canvas);
@@ -119,7 +119,7 @@ export function attach_canvas_wheel_scroll(
       y_ratio: scroll_down ? 0.68 : 0.32,
       end_x_ratio: cx,
       end_y_ratio: scroll_down ? 0.32 : 0.68,
-      duration_ms: 130,
+      duration_ms: 105,
     });
   };
 

@@ -177,38 +177,26 @@ export function try_inject_fast_scrcpy_discrete(
   if (payload.action_type === 'tap') {
     const xr = assert_valid_ratio(payload.x_ratio, 'x_ratio');
     const yr = assert_valid_ratio(payload.y_ratio, 'y_ratio');
-    const ok = focus_manager.inject_touch(dev_id, 'down', xr, yr);
-    setTimeout(() => {
-      focus_manager.inject_touch(dev_id, 'up', xr, yr);
-    }, 22);
-    return ok;
+    return focus_manager.inject_smooth_swipe(dev_id, {
+      x0: xr,
+      y0: yr,
+      x1: xr,
+      y1: yr,
+      duration_ms: 28,
+    });
   }
   if (payload.action_type === 'swipe') {
     const x0 = assert_valid_ratio(payload.x_ratio, 'x_ratio');
     const y0 = assert_valid_ratio(payload.y_ratio, 'y_ratio');
     const x1 = assert_valid_ratio(payload.end_x_ratio, 'end_x_ratio');
     const y1 = assert_valid_ratio(payload.end_y_ratio, 'end_y_ratio');
-    const steps = 6;
-    const step_ms = Math.max(
-      14,
-      Math.round(Math.min(600, Math.max(90, payload.duration_ms ?? 140)) / steps),
-    );
-    const ok = focus_manager.inject_touch(dev_id, 'down', x0, y0);
-    if (!ok) return false;
-    for (let i = 1; i <= steps; i++) {
-      const ratio = i / steps;
-      const xi = x0 + (x1 - x0) * ratio;
-      const yi = y0 + (y1 - y0) * ratio;
-      setTimeout(() => {
-        focus_manager.inject_touch(
-          dev_id,
-          i === steps ? 'up' : 'move',
-          xi,
-          yi,
-        );
-      }, i * step_ms);
-    }
-    return true;
+    return focus_manager.inject_smooth_swipe(dev_id, {
+      x0,
+      y0,
+      x1,
+      y1,
+      duration_ms: payload.duration_ms ?? 120,
+    });
   }
   if (payload.action_type === 'paste_text' && payload.unicode_text) {
     // URL / ký tự ASCII gõ trực tiếp qua TYPE_INJECT_TEXT (~2ms, tương thích 100% Chrome Omnibox);

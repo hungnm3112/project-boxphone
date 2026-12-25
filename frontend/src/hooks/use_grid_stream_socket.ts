@@ -79,7 +79,8 @@ export function use_grid_stream_socket({
       master_device_id: string,
       slave_device_ids: string[] = [],
       focus_fps = 60,
-      focus_max_size = 960,
+      focus_max_size = 800,
+      force_fresh = false,
     ) => {
       active_focus_id_ref.current = master_device_id;
       send_ws_json('stream:subscribe_focus', {
@@ -87,6 +88,7 @@ export function use_grid_stream_socket({
         slave_device_ids,
         fps: focus_fps,
         max_size: focus_max_size,
+        force_fresh,
         prefer_jpeg: !is_h264_webcodecs_supported(),
       });
     },
@@ -147,7 +149,8 @@ export function use_grid_stream_socket({
             data: {
               master_device_id: active_focus_id_ref.current,
               fps: 60,
-              max_size: 960,
+              max_size: 800,
+              force_fresh: true,
               prefer_jpeg: !is_h264_webcodecs_supported(),
             },
           }),

@@ -137,6 +137,20 @@ export class AdbScrcpyTunnel {
     }
   }
 
+  async kill_stale_boxphone_scrcpy(
+    server_port: number,
+    transport_serial: string,
+  ): Promise<void> {
+    await this.smart_socket
+      .exec_device_shell(
+        server_port,
+        transport_serial,
+        'pkill -9 -f "com.genymobile.scrcpy.Server 1.25" >/dev/null 2>&1 || true',
+        1500,
+      )
+      .catch(() => undefined);
+  }
+
   open_raw_device_service(
     server_port: number,
     transport_serial: string,

@@ -126,11 +126,11 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       60,
     );
     const target_max_size = clamp_stream_int(
-      payload.max_size ?? settings.focus_max_size ?? 960,
+      payload.max_size ?? settings.focus_max_size ?? 800,
       480,
       1080,
     );
-    const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 3_500_000;
+    const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 2_500_000;
 
     if (!payload.prefer_jpeg && this.focus_session_manager) {
       const slave_ids = sanitize_device_id_list(payload.slave_device_ids, 16);
@@ -141,6 +141,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
         target_fps,
         target_max_size,
         target_bitrate,
+        force_fresh: Boolean(payload.force_fresh),
         send_frame,
         device_model: this.device_model,
         blacklist_guard: this.blacklist_guard,

@@ -26,6 +26,7 @@ export function FocusMasterStage({
   master_device,
   slave_ids,
   register_canvas_sink,
+  on_request_resync,
   on_dispatch_input,
 }: {
   master_device: DeviceItem;
@@ -35,6 +36,7 @@ export function FocusMasterStage({
     handler: DeviceCanvasFrameHandler | null,
     sink_key?: string,
   ) => void;
+  on_request_resync?: () => void;
   on_dispatch_input: (payload: WsControlInputPayload) => void;
 }) {
   const canvas_ref = useRef<HTMLCanvasElement | null>(null);
@@ -44,14 +46,11 @@ export function FocusMasterStage({
   const last_move_sent_ref = useRef(0);
   const down_pos_ref = useRef({ x_ratio: 0.5, y_ratio: 0.5 });
   const last_pos_ref = useRef({ x_ratio: 0.5, y_ratio: 0.5 });
-  const sync_ctx_ref = useRef({ slave_ids, on_dispatch_input });
-  sync_ctx_ref.current = { slave_ids, on_dispatch_input };
+  const sync_ctx_ref = useRef({ slave_ids, on_dispatch_input, on_request_resync });
+  sync_ctx_ref.current = { slave_ids, on_dispatch_input, on_request_resync };
 
   const [has_frame, set_has_frame] = useState(false);
-  const [touch_ripple, set_touch_ripple] = useState<{
-    x_pct: number;
-    y_pct: number;
-  } | null>(null);
+  const [touch_ripple, set_touch_ripple] = useState<{ x_pct: number; y_pct: number } | null>(null);
 
   useEffect(() => {
     has_frame_ref.current = false;
@@ -74,6 +73,7 @@ export function FocusMasterStage({
           set_has_frame(true);
         }
       },
+      on_request_resync: () => sync_ctx_ref.current.on_request_resync?.(),
     });
 
     register_canvas_sink(master_device._id, renderer.handle_frame, 'focus');

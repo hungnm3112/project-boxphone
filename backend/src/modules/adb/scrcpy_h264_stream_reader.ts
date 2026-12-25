@@ -4,7 +4,10 @@ import {
   STREAM_CODEC_FLAGS,
 } from '../../types/streams_types';
 import { pack_binary_stream_frame } from '../streams/stream_frame_protocol';
-import { h264_contains_idr_keyframe } from './scrcpy_control_encoder';
+import {
+  encode_scrcpy_touch_event,
+  h264_contains_idr_keyframe,
+} from './scrcpy_control_encoder';
 
 export interface ScrcpyTargetDescriptor {
   device_id: string;
@@ -14,6 +17,13 @@ export interface ScrcpyTargetDescriptor {
   adb_port: number;
   screen_width: number;
   screen_height: number;
+}
+
+export interface ActiveSyntheticSwipe {
+  timers: ReturnType<typeof setTimeout>[];
+  in_flight: boolean;
+  last_x: number;
+  last_y: number;
 }
 
 export interface ActiveScrcpySession {
@@ -26,13 +36,104 @@ export interface ActiveScrcpySession {
   video_height: number;
   sps_pps_config: Buffer | null;
   last_keyframe_packet: Buffer | null;
+  has_delta_since_keyframe: boolean;
+  active_swipe: ActiveSyntheticSwipe | null;
   viewers: Map<string, BinaryFrameSender>;
   control_holders: Set<string>;
   clipboard_seq: bigint;
   closed: boolean;
 }
 
+export function abort_active_session_swipe(session: ActiveScrcpySession): void {
+  const sw = session.active_swipe;
+  if (!sw) return;
+  session.active_swipe = null;
+  for (const t of sw.timers) clearTimeout(t);
+  if (sw.in_flight && !session.closed && !session.control_socket.destroyed) {
+    session.control_socket.write(
+      encode_scrcpy_touch_event({
+        action: 'up',
+        x_ratio: sw.last_x,
+        y_ratio: sw.last_y,
+        video_width: session.video_width,
+        video_height: session.video_height,
+      }),
+    );
+  }
+}
+
+export function run_serialized_session_swipe(
+  session: ActiveScrcpySession,
+  params: {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    duration_ms: number;
+  },
+): boolean {
+  if (session.closed || session.control_socket.destroyed) return false;
+  abort_active_session_swipe(session);
+
+  const steps = 5;
+  const step_ms = Math.max(
+    14,
+    Math.round(Math.min(450, Math.max(75, params.duration_ms)) / steps),
+  );
+  const swipe_state: ActiveSyntheticSwipe = {
+    timers: [],
+    in_flight: true,
+    last_x: params.x0,
+    last_y: params.y0,
+  };
+  session.active_swipe = swipe_state;
+
+  const ok = session.control_socket.write(
+    encode_scrcpy_touch_event({
+      action: 'down',
+      x_ratio: params.x0,
+      y_ratio: params.y0,
+      video_width: session.video_width,
+      video_height: session.video_height,
+    }),
+  );
+  if (!ok && session.control_socket.destroyed) {
+    session.active_swipe = null;
+    return false;
+  }
+
+  for (let i = 1; i <= steps; i++) {
+    const ratio = i / steps;
+    const xi = params.x0 + (params.x1 - params.x0) * ratio;
+    const yi = params.y0 + (params.y1 - params.y0) * ratio;
+    const is_final = i === steps;
+
+    const timer = setTimeout(() => {
+      if (session.closed || session.control_socket.destroyed) return;
+      if (session.active_swipe !== swipe_state) return;
+      swipe_state.last_x = xi;
+      swipe_state.last_y = yi;
+      if (is_final) {
+        swipe_state.in_flight = false;
+        session.active_swipe = null;
+      }
+      session.control_socket.write(
+        encode_scrcpy_touch_event({
+          action: is_final ? 'up' : 'move',
+          x_ratio: xi,
+          y_ratio: yi,
+          video_width: session.video_width,
+          video_height: session.video_height,
+        }),
+      );
+    }, i * step_ms);
+    swipe_state.timers.push(timer);
+  }
+  return true;
+}
+
 export function teardown_scrcpy_session(session: ActiveScrcpySession): void {
+  abort_active_session_swipe(session);
   session.closed = true;
   session.viewers.clear();
   session.control_holders.clear();
@@ -105,6 +206,9 @@ export function attach_scrcpy_h264_parser(
 
       if (is_idr) {
         session.last_keyframe_packet = ws_packet;
+        session.has_delta_since_keyframe = false;
+      } else {
+        session.has_delta_since_keyframe = true;
       }
 
       for (const send_fn of session.viewers.values()) {

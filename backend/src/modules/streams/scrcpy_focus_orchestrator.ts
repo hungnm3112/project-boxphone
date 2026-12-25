@@ -11,6 +11,7 @@ export async function try_attach_h264_focus_and_slaves(params: {
   target_fps: number;
   target_max_size: number;
   target_bitrate: number;
+  force_fresh?: boolean;
   send_frame: BinaryFrameSender;
   device_model: Model<DeviceDocument>;
   blacklist_guard: AdbBlacklistGuard;
@@ -56,6 +57,7 @@ export async function try_attach_h264_focus_and_slaves(params: {
     max_fps: params.target_fps,
     max_size: params.target_max_size,
     bitrate: params.target_bitrate,
+    force_fresh: params.force_fresh,
     send_frame: params.send_frame,
   });
 
