@@ -49,3 +49,44 @@ export interface StreamBandwidthStats {
 export type DeviceCanvasFrameHandler = (
   frame: DecodedBinaryStreamFrame,
 ) => void;
+
+export type ControlInputActionType =
+  | 'tap'
+  | 'swipe'
+  | 'touch_down'
+  | 'touch_move'
+  | 'touch_up'
+  | 'key_event'
+  | 'paste_text';
+
+export interface WsControlInputPayload {
+  master_device_id: string;
+  slave_device_ids: string[];
+  action_type: ControlInputActionType;
+  x_ratio?: number | null;
+  y_ratio?: number | null;
+  end_x_ratio?: number | null;
+  end_y_ratio?: number | null;
+  duration_ms?: number | null;
+  key_code?: number | null;
+  unicode_text?: string | null;
+}
+
+export type BatchDeviceCommandType =
+  | 'reboot'
+  | 'wake'
+  | 'key_event'
+  | 'paste_text';
+
+export interface BatchDeviceCommandPayload {
+  device_ids: string[];
+  command_type: BatchDeviceCommandType;
+  key_code?: number | null;
+  unicode_text?: string | null;
+}
+
+export interface DeviceCommandSummary {
+  total: number;
+  succeeded: number;
+  failed: number;
+}

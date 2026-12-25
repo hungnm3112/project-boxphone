@@ -1,7 +1,14 @@
 'use client';
 
 import { memo, useEffect, useRef, useState } from 'react';
-import { Battery, Loader2, PauseCircle, ShieldAlert, WifiOff } from 'lucide-react';
+import {
+  Battery,
+  Loader2,
+  Maximize2,
+  PauseCircle,
+  ShieldAlert,
+  WifiOff,
+} from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { get_group_dot_class } from '@/lib/group_colors';
 import type { DeviceItem } from '@/types/devices';
@@ -16,6 +23,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   is_isolated_fb = false,
   compact_mode,
   register_canvas_sink,
+  on_open_focus,
 }: {
   device: DeviceItem;
   is_paused: boolean;
@@ -24,7 +32,9 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   register_canvas_sink: (
     device_id: string,
     handler: DeviceCanvasFrameHandler | null,
+    sink_key?: string,
   ) => void;
+  on_open_focus?: (device: DeviceItem) => void;
 }) {
   const canvas_ref = useRef<HTMLCanvasElement | null>(null);
   const decoding_ref = useRef(false);
@@ -97,6 +107,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   }, [device._id, register_canvas_sink]);
 
   const is_offline = device.connection_status === 'offline';
+  const can_control = !is_offline && !is_isolated_fb && Boolean(on_open_focus);
   const slot_label =
     device.slot_number !== null
       ? String(device.slot_number).padStart(2, '0')
@@ -146,8 +157,16 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
         />
       </div>
 
-      {/* Khung màn hình tỷ lệ điện thoại thực (không méo hình cho cả 1080x2220 & 1080x2400) */}
-      <div className="relative aspect-[9/19] w-full bg-slate-950">
+      {/* Khung màn hình tỷ lệ điện thoại thực (bấm để phóng to 1080p & điều khiển đồng bộ) */}
+      <div
+        onClick={() => {
+          if (can_control && on_open_focus) on_open_focus(device);
+        }}
+        className={cn(
+          'relative aspect-[9/19] w-full bg-slate-950',
+          can_control && 'cursor-pointer',
+        )}
+      >
         <canvas
           ref={canvas_ref}
           className={cn(
@@ -155,6 +174,15 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
             has_frame && !is_offline ? 'opacity-100' : 'opacity-20',
           )}
         />
+
+        {can_control && (
+          <div className="pointer-events-none absolute inset-x-1.5 bottom-1.5 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary/90 px-2 py-1 text-[10px] font-semibold text-white shadow">
+              <Maximize2 className="h-3 w-3 shrink-0" />
+              <span>Điều khiển</span>
+            </span>
+          </div>
+        )}
 
         {is_isolated_fb ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-slate-950/90 p-2.5 text-center">

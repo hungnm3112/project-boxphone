@@ -1,3 +1,5 @@
+import type { GridColumnDensity } from '@/types/streams';
+
 const FB_LIVESTREAM_SERIALS = new Set([
   'RF8NA0XYGWV', // Máy 01
   'RF8NA01K9EA', // Máy 04
@@ -49,4 +51,26 @@ export function is_fb_livestream_device(dev: {
     return true;
   }
   return false;
+}
+
+export function normalize_wall_filter_text(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
+
+export function get_wall_grid_columns_class(
+  columns: GridColumnDensity,
+): string {
+  if (columns === 6) {
+    return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
+  }
+  if (columns === 10) {
+    return 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10';
+  }
+  return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8';
 }

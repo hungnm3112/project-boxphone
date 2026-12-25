@@ -11,6 +11,7 @@ import type {
   GridFpsOption,
   RealtimeDeviceStatusPatch,
   StreamBandwidthStats,
+  WsControlInputPayload,
   WsStreamConnectionState,
 } from '@/types/streams';
 
@@ -40,47 +41,88 @@ export function use_grid_stream_socket({
     subscribed_count: 0,
   });
 
-  const sinks_ref = useRef<Map<string, DeviceCanvasFrameHandler>>(new Map());
+  // Map<device_id, Map<sink_key, handler>> để cả thẻ Grid nền và khung Focus 1080p cùng nhận frame
+  const sinks_ref = useRef<Map<string, Map<string, DeviceCanvasFrameHandler>>>(
+    new Map(),
+  );
   const ws_ref = useRef<WebSocket | null>(null);
   const subscribed_set_ref = useRef<Set<string>>(new Set());
+  const active_focus_id_ref = useRef<string | null>(null);
   const applied_fps_ref = useRef<number>(fps);
   const visible_ids_ref = useRef<string[]>(visible_device_ids);
   const fps_ref = useRef<GridFpsOption>(fps);
   const status_cb_ref = useRef(on_device_status_changed);
   const frames_acc_ref = useRef(0);
   const bytes_acc_ref = useRef(0);
-  const reconnect_nonce_state = useState(0);
-  const reconnect_nonce = reconnect_nonce_state[0];
-  const set_reconnect_nonce = reconnect_nonce_state[1];
 
   visible_ids_ref.current = visible_device_ids;
   fps_ref.current = fps;
   status_cb_ref.current = on_device_status_changed;
 
   const register_canvas_sink = useCallback(
-    (device_id: string, handler: DeviceCanvasFrameHandler | null) => {
+    (
+      device_id: string,
+      handler: DeviceCanvasFrameHandler | null,
+      sink_key = 'grid',
+    ) => {
       if (handler) {
-        sinks_ref.current.set(device_id, handler);
+        let map = sinks_ref.current.get(device_id);
+        if (!map) {
+          map = new Map();
+          sinks_ref.current.set(device_id, map);
+        }
+        map.set(sink_key, handler);
       } else {
-        sinks_ref.current.delete(device_id);
+        const map = sinks_ref.current.get(device_id);
+        if (map) {
+          map.delete(sink_key);
+          if (map.size === 0) sinks_ref.current.delete(device_id);
+        }
       }
     },
     [],
   );
 
+  const send_ws_json = useCallback((event: string, data: unknown): boolean => {
+    const ws = ws_ref.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+    ws.send(JSON.stringify({ event, data }));
+    return true;
+  }, []);
+
+  const subscribe_focus_stream = useCallback(
+    (master_device_id: string, focus_fps = 30, focus_max_size = 1080) => {
+      active_focus_id_ref.current = master_device_id;
+      send_ws_json('stream:subscribe_focus', {
+        master_device_id,
+        fps: focus_fps,
+        max_size: focus_max_size,
+      });
+    },
+    [send_ws_json],
+  );
+
+  const unsubscribe_focus_stream = useCallback(
+    (master_device_id?: string) => {
+      active_focus_id_ref.current = null;
+      send_ws_json('stream:unsubscribe_focus', { master_device_id });
+    },
+    [send_ws_json],
+  );
+
+  const send_control_input = useCallback(
+    (payload: WsControlInputPayload): boolean =>
+      send_ws_json('control:input', payload),
+    [send_ws_json],
+  );
+
   const sync_subscriptions = useCallback(
     (ws: WebSocket, next_ids: string[], next_fps: GridFpsOption, force_all: boolean) => {
       if (ws.readyState !== WebSocket.OPEN) return;
-
       const next_set = new Set(next_ids);
       const prev_set = subscribed_set_ref.current;
 
-      const to_unsub: string[] = [];
-      for (const old_id of prev_set) {
-        if (!next_set.has(old_id)) {
-          to_unsub.push(old_id);
-        }
-      }
+      const to_unsub = Array.from(prev_set).filter((id) => !next_set.has(id));
       if (to_unsub.length > 0) {
         ws.send(
           JSON.stringify({
@@ -104,14 +146,25 @@ export function use_grid_stream_socket({
           }),
         );
       }
-
       subscribed_set_ref.current = next_set;
       applied_fps_ref.current = next_fps;
+
+      if (force_all && active_focus_id_ref.current) {
+        ws.send(
+          JSON.stringify({
+            event: 'stream:subscribe_focus',
+            data: {
+              master_device_id: active_focus_id_ref.current,
+              fps: 30,
+              max_size: 1080,
+            },
+          }),
+        );
+      }
     },
     [max_size],
   );
 
-  // Bộ đếm FPS & Băng thông LAN cập nhật đúng 1 lần/giây (không gây re-render theo từng frame)
   useEffect(() => {
     const timer = setInterval(() => {
       const f = frames_acc_ref.current;
@@ -127,7 +180,6 @@ export function use_grid_stream_socket({
     return () => clearInterval(timer);
   }, []);
 
-  // Quản lý kết nối WebSocket Binary với vé dùng 1 lần (One-time Stream Ticket)
   useEffect(() => {
     if (is_paused) {
       set_conn_state('paused');
@@ -144,7 +196,6 @@ export function use_grid_stream_socket({
 
       const ticket_res = await issue_stream_ticket_action();
       if (cancelled) return;
-
       if (!ticket_res.success) {
         set_conn_state('error');
         set_error_hint(ticket_res.message);
@@ -178,12 +229,13 @@ export function use_grid_stream_socket({
           bytes_acc_ref.current += evt.data.byteLength;
           const decoded = decode_binary_stream_frame(evt.data);
           if (decoded) {
-            const sink = sinks_ref.current.get(decoded.device_id);
-            if (sink) sink(decoded);
+            const sink_map = sinks_ref.current.get(decoded.device_id);
+            if (sink_map) {
+              for (const fn of sink_map.values()) fn(decoded);
+            }
           }
           return;
         }
-
         if (typeof evt.data === 'string') {
           try {
             const msg = JSON.parse(evt.data) as WsServerEnvelope;
@@ -208,7 +260,7 @@ export function use_grid_stream_socket({
       };
 
       ws.onerror = () => {
-        set_error_hint('Mất kết nối luồng hình ảnh WebSocket, đang tự thử lại...');
+        set_error_hint('Mất kết nối WebSocket, đang tự động thử lại...');
       };
     };
 
@@ -218,18 +270,11 @@ export function use_grid_stream_socket({
       cancelled = true;
       if (reconnect_timer) clearTimeout(reconnect_timer);
       subscribed_set_ref.current.clear();
-      if (active_ws) {
-        if (active_ws.readyState === WebSocket.OPEN) {
-          active_ws.close(1000, 'View unmounted or paused');
-        } else {
-          active_ws.close();
-        }
-      }
+      if (active_ws) active_ws.close();
       ws_ref.current = null;
     };
-  }, [is_paused, reconnect_nonce, sync_subscriptions]);
+  }, [is_paused, sync_subscriptions]);
 
-  // Đồng bộ diff subscribe / unsubscribe tức thì khi người dùng lọc nhóm, cuộn trang hoặc đổi FPS
   const ids_key = visible_device_ids.join(',');
   useEffect(() => {
     const ws = ws_ref.current;
@@ -237,15 +282,13 @@ export function use_grid_stream_socket({
     sync_subscriptions(ws, visible_ids_ref.current, fps, false);
   }, [ids_key, fps, is_paused, sync_subscriptions]);
 
-  const force_reconnect = useCallback(() => {
-    set_reconnect_nonce((n) => n + 1);
-  }, [set_reconnect_nonce]);
-
   return {
     conn_state,
     error_hint,
     stats,
     register_canvas_sink,
-    force_reconnect,
+    subscribe_focus_stream,
+    unsubscribe_focus_stream,
+    send_control_input,
   };
 }

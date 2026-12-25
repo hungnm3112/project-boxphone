@@ -1,54 +1,28 @@
 'use client';
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  useTransition,
-} from 'react';
+import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  MonitorPlay,
-  ShieldAlert,
-  ShieldCheck,
-  Smartphone,
-} from 'lucide-react';
+import { MonitorPlay, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react';
 import { use_toast } from '@/components/common/toast_provider';
 import { DeviceScreenCard } from '@/components/screen_wall/device_screen_card';
+import { FocusControlModal } from '@/components/screen_wall/focus_control_modal';
 import { ScreenWallToolbar } from '@/components/screen_wall/screen_wall_toolbar';
 import { use_grid_stream_socket } from '@/hooks/use_grid_stream_socket';
 import { scan_lan_devices_action } from '@/lib/actions/devices_actions';
 import { toggle_livestream_guard_action } from '@/lib/actions/system_settings_actions';
 import { cn } from '@/lib/cn';
-import { is_fb_livestream_device } from '@/lib/fb_livestream_devices';
+import {
+  get_wall_grid_columns_class,
+  is_fb_livestream_device,
+  normalize_wall_filter_text,
+} from '@/lib/fb_livestream_devices';
 import type { DeviceGroupLookup, DeviceItem } from '@/types/devices';
 import type {
   GridColumnDensity,
   GridFpsOption,
   RealtimeDeviceStatusPatch,
 } from '@/types/streams';
-
-function normalize_filter_text(input: string): string {
-  return input
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/đ/g, 'd')
-    .replace(/Đ/g, 'd')
-    .toLowerCase()
-    .trim();
-}
-
-function get_grid_columns_class(columns: GridColumnDensity): string {
-  if (columns === 6) {
-    return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6';
-  }
-  if (columns === 10) {
-    return 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10';
-  }
-  return 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8';
-}
 
 export function ScreenWallClient({
   initial_devices,
@@ -77,14 +51,11 @@ export function ScreenWallClient({
   const [is_scanning, set_is_scanning] = useState(false);
   const [guard_enabled, set_guard_enabled] = useState(initial_guard_enabled);
   const [is_toggling_guard, set_is_toggling_guard] = useState(false);
+  const [focus_master_id, set_focus_master_id] = useState<string | null>(null);
+  const [selected_slave_ids, set_selected_slave_ids] = useState<string[]>([]);
 
-  useEffect(() => {
-    set_devices(initial_devices);
-  }, [initial_devices]);
-
-  useEffect(() => {
-    set_guard_enabled(initial_guard_enabled);
-  }, [initial_guard_enabled]);
+  useEffect(() => set_devices(initial_devices), [initial_devices]);
+  useEffect(() => set_guard_enabled(initial_guard_enabled), [initial_guard_enabled]);
 
   const handle_quick_scan_lan = async () => {
     if (is_scanning) return;
@@ -147,14 +118,14 @@ export function ScreenWallClient({
   }, []);
 
   const filtered_devices = useMemo(() => {
-    const kw = normalize_filter_text(keyword);
+    const kw = normalize_wall_filter_text(keyword);
     return devices.filter((dev) => {
       if (selected_group_id && dev.group_id !== selected_group_id) return false;
       if (online_only && dev.connection_status === 'offline') return false;
       if (kw) {
         const slot_str =
           dev.slot_number !== null ? String(dev.slot_number).padStart(2, '0') : '';
-        const haystack = normalize_filter_text(
+        const haystack = normalize_wall_filter_text(
           `${slot_str} ${dev.name} ${dev.serial} ${dev.ip_address} ${dev.model ?? ''}`,
         );
         if (!haystack.includes(kw)) return false;
@@ -175,14 +146,26 @@ export function ScreenWallClient({
     [filtered_devices, guard_enabled],
   );
 
-  const { conn_state, error_hint, stats, register_canvas_sink } =
-    use_grid_stream_socket({
-      visible_device_ids: streamable_device_ids,
-      fps,
-      max_size: default_max_size,
-      is_paused,
-      on_device_status_changed: handle_status_patch,
-    });
+  const {
+    conn_state,
+    error_hint,
+    stats,
+    register_canvas_sink,
+    subscribe_focus_stream,
+    unsubscribe_focus_stream,
+    send_control_input,
+  } = use_grid_stream_socket({
+    visible_device_ids: streamable_device_ids,
+    fps,
+    max_size: default_max_size,
+    is_paused,
+    on_device_status_changed: handle_status_patch,
+  });
+
+  const active_master_device = useMemo(
+    () => devices.find((d) => d._id === focus_master_id) ?? null,
+    [devices, focus_master_id],
+  );
 
   return (
     <div className="space-y-4">
@@ -195,8 +178,8 @@ export function ScreenWallClient({
             </h1>
           </div>
           <p className="mt-0.5 text-xs text-secondary sm:text-sm">
-            Truyền phát nhị phân WebSocket 2–5 FPS trực tiếp lên Canvas, tự khởi
-            chạy ADB nền không cần mở Xiaowei.
+            Bấm trực tiếp vào bất kỳ màn hình nào để phóng to 1080p, gõ tiếng
+            Việt có dấu &amp; điều khiển đồng bộ nhiều máy.
           </p>
         </div>
 
@@ -214,18 +197,15 @@ export function ScreenWallClient({
           <ShieldAlert className="h-4 w-4 shrink-0 text-warning" />
           <span>
             Chế độ <strong>Cách ly 8 máy Livestream FB</strong> đang BẬT: 8 máy
-            (01, 04, 07, 09, 15, 31, 32, 35) được bảo vệ không can thiệp. Bấm
-            nút công tắc bên dưới nếu muốn xem đủ 38/38 máy ngoài giờ
-            Livestream.
+            (01, 04, 07, 09, 15, 31, 32, 35) được bảo vệ không can thiệp.
           </span>
         </div>
       ) : (
         <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-200">
           <ShieldCheck className="h-4 w-4 shrink-0 text-success" />
           <span>
-            Chế độ <strong>Xem toàn bộ dàn 38/38 máy</strong> đang hoạt động (đã
-            tắt cách ly 8 máy FB). Hãy bấm <strong>Quét nhanh LAN (:5555)</strong>{' '}
-            để nhận diện đủ toàn bộ máy đang Online!
+            Chế độ <strong>Xem &amp; Điều khiển đủ 38/38 máy</strong> đang hoạt
+            động (đã tắt cách ly 8 máy FB).
           </span>
         </div>
       )}
@@ -272,13 +252,12 @@ export function ScreenWallClient({
               : 'Không có thiết bị nào khớp bộ lọc hiện tại'}
           </h3>
           <p className="mt-1 max-w-md text-xs text-secondary">
-            {devices.length === 0
-              ? 'Hãy bấm ngay nút xanh "Quét nhanh LAN (:5555)" trên thanh công cụ để nạp toàn bộ dàn máy lên Tường màn hình.'
-              : 'Thử tắt bộ lọc Chỉ Online hoặc chọn Tất cả nhóm thiết bị.'}
+            Hãy bấm nút xanh &quot;Quét nhanh LAN (:5555)&quot; trên thanh công
+            cụ để nạp toàn bộ dàn máy lên Tường màn hình.
           </p>
         </div>
       ) : (
-        <div className={cn('grid gap-3', get_grid_columns_class(columns))}>
+        <div className={cn('grid gap-3', get_wall_grid_columns_class(columns))}>
           {filtered_devices.map((dev) => (
             <DeviceScreenCard
               key={dev._id}
@@ -287,10 +266,24 @@ export function ScreenWallClient({
               is_isolated_fb={guard_enabled && is_fb_livestream_device(dev)}
               compact_mode={columns === 10}
               register_canvas_sink={register_canvas_sink}
+              on_open_focus={(target) => set_focus_master_id(target._id)}
             />
           ))}
         </div>
       )}
+
+      <FocusControlModal
+        master_device={active_master_device}
+        all_devices={devices}
+        guard_enabled={guard_enabled}
+        selected_slave_ids={selected_slave_ids}
+        on_change_slave_ids={set_selected_slave_ids}
+        on_close={() => set_focus_master_id(null)}
+        register_canvas_sink={register_canvas_sink}
+        subscribe_focus_stream={subscribe_focus_stream}
+        unsubscribe_focus_stream={unsubscribe_focus_stream}
+        send_control_input={send_control_input}
+      />
     </div>
   );
 }
