@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { ERROR_CODES } from '../../common/constants/error_codes';
 import { ControlInputPayload } from '../../types/streams_types';
+import { ScrcpyFocusSessionManager } from '../adb/scrcpy_focus_session_manager';
 import { ExecuteDeviceCommandDto } from './dto/execute-device-command.dto';
 
 export interface PixelCoordinate {
@@ -157,4 +158,32 @@ export function build_per_device_control_cmd(
         message: `Loại thao tác '${String(payload.action_type)}' không được hỗ trợ`,
       });
   }
+}
+
+export function try_inject_fast_scrcpy_discrete(
+  focus_manager: ScrcpyFocusSessionManager | undefined,
+  dev_id: string,
+  payload: ControlInputPayload,
+): boolean {
+  if (!focus_manager?.has_fast_control_socket(dev_id)) {
+    return false;
+  }
+  if (payload.action_type === 'key_event') {
+    const kc = Number(payload.key_code ?? 0);
+    if (!Number.isInteger(kc) || kc < 1 || kc > 350) return false;
+    return focus_manager.inject_keycode(dev_id, kc);
+  }
+  if (payload.action_type === 'tap') {
+    const xr = assert_valid_ratio(payload.x_ratio, 'x_ratio');
+    const yr = assert_valid_ratio(payload.y_ratio, 'y_ratio');
+    const ok = focus_manager.inject_touch(dev_id, 'down', xr, yr);
+    setTimeout(() => {
+      focus_manager.inject_touch(dev_id, 'up', xr, yr);
+    }, 22);
+    return ok;
+  }
+  if (payload.action_type === 'paste_text' && payload.unicode_text) {
+    return focus_manager.inject_clipboard_paste(dev_id, payload.unicode_text);
+  }
+  return false;
 }

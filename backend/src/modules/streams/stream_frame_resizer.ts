@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import sharp from 'sharp';
 import {
+  BinaryFrameSender,
   SharedDeviceProducer,
   STREAM_CODEC_FLAGS,
 } from '../../types/streams_types';
@@ -89,6 +90,77 @@ export function broadcast_packet_deduped(
     delivered_clients.add(base_client);
     sub.send_frame(binary_packet);
   }
+}
+
+export function upsert_producer_subscriber(params: {
+  producers: Map<string, SharedDeviceProducer>;
+  dev: {
+    _id: unknown;
+    serial: string;
+    mac_address?: string | null;
+    ip_address: string;
+    adb_port: number;
+  };
+  slot_key: string;
+  target_fps: number;
+  target_max_size: number;
+  is_focus: boolean;
+  send_frame: BinaryFrameSender;
+}): SharedDeviceProducer {
+  const device_id = String(params.dev._id);
+  let producer = params.producers.get(device_id);
+  if (!producer) {
+    producer = create_shared_producer({
+      device_id,
+      serial: params.dev.serial,
+      mac_address: params.dev.mac_address ?? null,
+      ip_address: params.dev.ip_address,
+      adb_port: params.dev.adb_port,
+      fps: params.target_fps,
+      max_size: params.target_max_size,
+    });
+    params.producers.set(device_id, producer);
+  } else {
+    producer.ip_address = params.dev.ip_address;
+    producer.adb_port = params.dev.adb_port;
+  }
+  producer.subscribers.set(params.slot_key, {
+    fps: params.target_fps,
+    max_size: params.target_max_size,
+    is_focus: params.is_focus,
+    send_frame: params.send_frame,
+  });
+  recompute_producer_targets(producer);
+  if (producer.last_packet && Date.now() - producer.last_packet_at < 2000) {
+    params.send_frame(producer.last_packet);
+  }
+  return producer;
+}
+
+export function remove_subscriber_from_producers(
+  producers: Map<string, SharedDeviceProducer>,
+  slot_key: string,
+  device_ids?: string[],
+): number {
+  let removed = 0;
+  const keys = device_ids
+    ? device_ids
+        .filter((x): x is string => typeof x === 'string')
+        .map((x) => x.trim())
+    : Array.from(producers.keys());
+
+  for (const id of keys) {
+    const producer = producers.get(id);
+    if (!producer) continue;
+    if (producer.subscribers.delete(slot_key)) removed++;
+    if (producer.subscribers.size === 0) {
+      stop_shared_producer(producer);
+      producers.delete(id);
+    } else {
+      recompute_producer_targets(producer);
+    }
+  }
+  return removed;
 }
 
 export async function encode_grid_jpeg_packet(params: {

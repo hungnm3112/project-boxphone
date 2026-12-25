@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DeviceEditModal } from '@/components/devices/device_edit_modal';
 import { FocusActionStrip } from '@/components/screen_wall/focus_action_strip';
 import { FocusMasterStage } from '@/components/screen_wall/focus_master_stage';
@@ -41,6 +41,7 @@ export function FocusSideDock({
   ) => void;
   subscribe_focus_stream: (
     master_device_id: string,
+    slave_device_ids?: string[],
     focus_fps?: number,
     focus_max_size?: number,
   ) => void;
@@ -48,13 +49,6 @@ export function FocusSideDock({
   send_control_input: (payload: WsControlInputPayload) => boolean;
 }) {
   const [is_editing_master, set_is_editing_master] = useState(false);
-
-  useEffect(() => {
-    subscribe_focus_stream(master_device._id, 30, 1080);
-    return () => {
-      unsubscribe_focus_stream(master_device._id);
-    };
-  }, [master_device._id, subscribe_focus_stream, unsubscribe_focus_stream]);
 
   const candidate_slaves = useMemo(
     () =>
@@ -71,6 +65,16 @@ export function FocusSideDock({
     const allowed = new Set(candidate_slaves.map((d) => d._id));
     return selected_slave_ids.filter((id) => allowed.has(id));
   }, [candidate_slaves, selected_slave_ids]);
+
+  const slaves_ref = useRef(valid_slave_ids);
+  slaves_ref.current = valid_slave_ids;
+
+  useEffect(() => {
+    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 960);
+    return () => {
+      unsubscribe_focus_stream(master_device._id);
+    };
+  }, [master_device._id, subscribe_focus_stream, unsubscribe_focus_stream]);
 
   return (
     <aside className="flex w-full shrink-0 flex-col items-center gap-3 sm:flex-row sm:items-start sm:justify-center xl:sticky xl:top-4 xl:w-auto">

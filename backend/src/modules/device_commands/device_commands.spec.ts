@@ -3,6 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { Model } from 'mongoose';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbInputExecutor } from '../adb/adb_input_executor';
+import {
+  encode_scrcpy_clipboard_paste,
+  encode_scrcpy_keycode_tap,
+  encode_scrcpy_touch_event,
+  h264_contains_idr_keyframe,
+} from '../adb/scrcpy_control_encoder';
 import { DeviceDocument } from '../devices/schemas/device_schema';
 import {
   build_unicode_paste_shell_command,
@@ -66,6 +72,38 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
       expect(cmd).toContain(`XW_INPUT_B64 --es msg '${expected_b64}'`);
       expect(cmd).not.toContain('$100');
       expect(Buffer.from(expected_b64, 'base64').toString('utf8')).toBe(sample);
+    });
+  });
+
+  describe('scrcpy_control_encoder (32B touch, 28B keycode, clipboard & H.264 IDR)', () => {
+    it('encodes binary touch, keycode, and clipboard packets matching scrcpy-server v1.25', () => {
+      const touch_down = encode_scrcpy_touch_event({
+        action: 'down',
+        x_ratio: 0.5,
+        y_ratio: 0.5,
+        video_width: 464,
+        video_height: 960,
+      });
+      expect(touch_down.length).toBe(32);
+      expect(touch_down.readUInt8(0)).toBe(2);
+      expect(touch_down.readUInt8(1)).toBe(0);
+      expect(touch_down.readInt32BE(10)).toBe(232);
+      expect(touch_down.readInt32BE(14)).toBe(480);
+      expect(touch_down.readUInt16BE(22)).toBe(0xffff);
+
+      const key_pkt = encode_scrcpy_keycode_tap(3);
+      expect(key_pkt.length).toBe(28);
+      expect(key_pkt.readInt32BE(2)).toBe(3);
+      expect(key_pkt.readInt32BE(16)).toBe(3);
+
+      const clip_pkt = encode_scrcpy_clipboard_paste('Xin chào Việt Nam', 7n);
+      expect(clip_pkt.readUInt8(0)).toBe(9);
+      expect(clip_pkt.readUInt8(9)).toBe(1);
+
+      const idr_nal = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84]);
+      const p_nal = Buffer.from([0x00, 0x00, 0x00, 0x01, 0x41, 0x9a]);
+      expect(h264_contains_idr_keyframe(idr_nal)).toBe(true);
+      expect(h264_contains_idr_keyframe(p_nal)).toBe(false);
     });
   });
 

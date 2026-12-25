@@ -9,20 +9,14 @@ import {
 import { ArrowLeft, Circle, Loader2, Menu, Smartphone } from 'lucide-react';
 import { compute_contained_canvas_ratio } from '@/lib/canvas_pointer_ratio';
 import { cn } from '@/lib/cn';
-import type { DeviceItem } from '@/types/devices';
-import type {
-  DecodedBinaryStreamFrame,
-  DeviceCanvasFrameHandler,
-  WsControlInputPayload,
+import { H264WebCodecsCanvasPlayer } from '@/lib/h264_webcodecs_player';
+import {
+  type DecodedBinaryStreamFrame,
+  type DeviceCanvasFrameHandler,
+  STREAM_CODEC_FLAGS,
+  type WsControlInputPayload,
 } from '@/types/streams';
-
-interface DragPreviewState {
-  start_x: number;
-  start_y: number;
-  curr_x: number;
-  curr_y: number;
-  down_at: number;
-}
+import type { DeviceItem } from '@/types/devices';
 
 export function FocusMasterStage({
   master_device,
@@ -40,10 +34,15 @@ export function FocusMasterStage({
   on_dispatch_input: (payload: WsControlInputPayload) => void;
 }) {
   const canvas_ref = useRef<HTMLCanvasElement | null>(null);
-  const decoding_ref = useRef(false);
+  const decoding_jpeg_ref = useRef(false);
   const mounted_ref = useRef(true);
   const has_frame_ref = useRef(false);
-  const drag_ref = useRef<DragPreviewState | null>(null);
+  const is_pressing_ref = useRef(false);
+  const last_move_sent_ref = useRef(0);
+  const last_pos_ref = useRef<{ x_ratio: number; y_ratio: number }>({
+    x_ratio: 0.5,
+    y_ratio: 0.5,
+  });
 
   const [has_frame, set_has_frame] = useState(false);
   const [touch_ripple, set_touch_ripple] = useState<{
@@ -57,13 +56,32 @@ export function FocusMasterStage({
     set_has_frame(false);
     const canvas_el = canvas_ref.current;
 
+    const mark_ready = () => {
+      if (!has_frame_ref.current && mounted_ref.current) {
+        has_frame_ref.current = true;
+        set_has_frame(true);
+      }
+    };
+
+    const h264_player = new H264WebCodecsCanvasPlayer(
+      () => canvas_ref.current,
+      mark_ready,
+    );
+
     const handle_frame: DeviceCanvasFrameHandler = (
       frame: DecodedBinaryStreamFrame,
     ) => {
-      if (decoding_ref.current || !mounted_ref.current) return;
-      if (!canvas_ref.current) return;
+      if (!mounted_ref.current || !canvas_ref.current) return;
 
-      decoding_ref.current = true;
+      // Luồng phần cứng H.264 30-60 FPS qua WebCodecs VideoDecoder
+      if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) {
+        h264_player.feed_annexb_packet(frame.frame_bytes);
+        return;
+      }
+
+      // Chế độ dự phòng JPEG/PNG
+      if (decoding_jpeg_ref.current) return;
+      decoding_jpeg_ref.current = true;
       const copy = frame.frame_bytes.slice();
       const blob = new Blob([copy.buffer], { type: frame.mime_type });
 
@@ -78,19 +96,14 @@ export function FocusMasterStage({
             }
             const ctx = cvs.getContext('2d', { alpha: false });
             if (ctx) ctx.drawImage(bitmap, 0, 0);
-            if (!has_frame_ref.current) {
-              has_frame_ref.current = true;
-              set_has_frame(true);
-            }
+            mark_ready();
           } finally {
             bitmap.close();
           }
         })
-        .catch(() => {
-          // Bỏ qua frame lỗi đơn lẻ
-        })
+        .catch(() => undefined)
         .finally(() => {
-          decoding_ref.current = false;
+          decoding_jpeg_ref.current = false;
         });
     };
 
@@ -98,6 +111,7 @@ export function FocusMasterStage({
 
     return () => {
       mounted_ref.current = false;
+      h264_player.dispose();
       register_canvas_sink(master_device._id, null, 'focus');
       if (canvas_el) {
         canvas_el.width = 0;
@@ -106,6 +120,7 @@ export function FocusMasterStage({
     };
   }, [master_device._id, register_canvas_sink]);
 
+  // Phát trực tiếp chuỗi sự kiện cảm ứng thời gian thực: touch_down -> touch_move (60Hz) -> touch_up
   const handle_pointer_down = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
     if (evt.button !== 0 || !canvas_ref.current) return;
     evt.currentTarget.setPointerCapture(evt.pointerId);
@@ -115,68 +130,67 @@ export function FocusMasterStage({
       canvas_ref.current,
     );
     if (!pt) return;
-    drag_ref.current = {
-      start_x: pt.x_ratio,
-      start_y: pt.y_ratio,
-      curr_x: pt.x_ratio,
-      curr_y: pt.y_ratio,
-      down_at: performance.now(),
-    };
+
+    is_pressing_ref.current = true;
+    last_pos_ref.current = pt;
+    last_move_sent_ref.current = performance.now();
     set_touch_ripple({ x_pct: pt.x_ratio * 100, y_pct: pt.y_ratio * 100 });
+
+    on_dispatch_input({
+      master_device_id: master_device._id,
+      slave_device_ids: slave_ids,
+      action_type: 'touch_down',
+      x_ratio: pt.x_ratio,
+      y_ratio: pt.y_ratio,
+    });
   };
 
   const handle_pointer_move = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drag_ref.current || !canvas_ref.current) return;
+    if (!is_pressing_ref.current || !canvas_ref.current) return;
     const pt = compute_contained_canvas_ratio(
       evt.clientX,
       evt.clientY,
       canvas_ref.current,
     );
     if (!pt) return;
-    drag_ref.current.curr_x = pt.x_ratio;
-    drag_ref.current.curr_y = pt.y_ratio;
+
+    last_pos_ref.current = pt;
     set_touch_ripple({ x_pct: pt.x_ratio * 100, y_pct: pt.y_ratio * 100 });
-  };
 
-  const handle_pointer_up = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
-    const drag = drag_ref.current;
-    drag_ref.current = null;
-    setTimeout(() => set_touch_ripple(null), 160);
-    if (!drag || !canvas_ref.current) return;
-
-    const pt =
-      compute_contained_canvas_ratio(
-        evt.clientX,
-        evt.clientY,
-        canvas_ref.current,
-      ) ?? { x_ratio: drag.curr_x, y_ratio: drag.curr_y };
-
-    const dist = Math.hypot(
-      pt.x_ratio - drag.start_x,
-      pt.y_ratio - drag.start_y,
-    );
-    const dt = Math.round(performance.now() - drag.down_at);
-
-    if (dist < 0.015 && dt < 320) {
+    const now = performance.now();
+    if (now - last_move_sent_ref.current >= 16) {
+      last_move_sent_ref.current = now;
       on_dispatch_input({
         master_device_id: master_device._id,
         slave_device_ids: slave_ids,
-        action_type: 'tap',
+        action_type: 'touch_move',
         x_ratio: pt.x_ratio,
         y_ratio: pt.y_ratio,
       });
-    } else {
-      on_dispatch_input({
-        master_device_id: master_device._id,
-        slave_device_ids: slave_ids,
-        action_type: 'swipe',
-        x_ratio: drag.start_x,
-        y_ratio: drag.start_y,
-        end_x_ratio: pt.x_ratio,
-        end_y_ratio: pt.y_ratio,
-        duration_ms: Math.min(1500, Math.max(120, dt)),
-      });
     }
+  };
+
+  const finish_pointer_gesture = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!is_pressing_ref.current) return;
+    is_pressing_ref.current = false;
+    setTimeout(() => set_touch_ripple(null), 120);
+
+    const pt =
+      (canvas_ref.current
+        ? compute_contained_canvas_ratio(
+            evt.clientX,
+            evt.clientY,
+            canvas_ref.current,
+          )
+        : null) ?? last_pos_ref.current;
+
+    on_dispatch_input({
+      master_device_id: master_device._id,
+      slave_device_ids: slave_ids,
+      action_type: 'touch_up',
+      x_ratio: pt.x_ratio,
+      y_ratio: pt.y_ratio,
+    });
   };
 
   const send_nav_key = (key_code: number) => {
@@ -202,18 +216,14 @@ export function FocusMasterStage({
           ref={canvas_ref}
           onPointerDown={handle_pointer_down}
           onPointerMove={handle_pointer_move}
-          onPointerUp={handle_pointer_up}
-          onPointerCancel={() => {
-            drag_ref.current = null;
-            set_touch_ripple(null);
-          }}
+          onPointerUp={finish_pointer_gesture}
+          onPointerCancel={finish_pointer_gesture}
           className={cn(
-            'h-full w-full cursor-crosshair touch-none select-none object-contain',
+            'h-full w-full cursor-pointer touch-none select-none object-contain active:cursor-grabbing',
             has_frame ? 'opacity-100' : 'opacity-20',
           )}
         />
 
-        {/* Huy hiệu nổi màu xanh bên mép phải hiển thị tổng số máy đang điều khiển đồng bộ (giống [📱 7] trên Xiaowei) */}
         <div
           title={`Đang điều khiển đồng bộ ${total_synced} máy (1 Master + ${slave_ids.length} Slave)`}
           className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-1 text-xs font-bold text-white shadow-lg"
@@ -236,18 +246,17 @@ export function FocusMasterStage({
           <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 text-center">
             <Loader2 className="h-6 w-6 shrink-0 animate-spin text-primary" />
             <span className="text-xs text-secondary">
-              Đang tải màn hình 1080p...
+              Đang mở kênh H.264 60FPS...
             </span>
           </div>
         )}
       </div>
 
-      {/* Hàng phím cảm ứng đáy thân máy giống Samsung */}
       <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-950 py-1.5">
         <button
           type="button"
           onClick={() => send_nav_key(187)}
-          className="inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
+          className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
         >
           <Menu className="h-3.5 w-3.5 shrink-0 rotate-90" />
           <span>Đa nhiệm</span>
@@ -255,7 +264,7 @@ export function FocusMasterStage({
         <button
           type="button"
           onClick={() => send_nav_key(3)}
-          className="inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
+          className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
         >
           <Circle className="h-3.5 w-3.5 shrink-0" />
           <span>Home</span>
@@ -263,7 +272,7 @@ export function FocusMasterStage({
         <button
           type="button"
           onClick={() => send_nav_key(4)}
-          className="inline-flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
+          className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
         >
           <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
           <span>Back</span>

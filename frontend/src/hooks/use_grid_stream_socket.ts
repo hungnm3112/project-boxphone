@@ -2,23 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { issue_stream_ticket_action } from '@/lib/actions/streams_actions';
+import { is_h264_webcodecs_supported } from '@/lib/h264_webcodecs_player';
 import {
   decode_binary_stream_frame,
   resolve_stream_ws_url,
 } from '@/lib/stream_binary_decoder';
 import type {
-  DeviceCanvasFrameHandler,
-  GridFpsOption,
-  RealtimeDeviceStatusPatch,
-  StreamBandwidthStats,
-  WsControlInputPayload,
-  WsStreamConnectionState,
+  DeviceCanvasFrameHandler, GridFpsOption, RealtimeDeviceStatusPatch,
+  StreamBandwidthStats, WsControlInputPayload, WsStreamConnectionState,
 } from '@/types/streams';
 
-interface WsServerEnvelope {
-  event: string;
-  data?: unknown;
-}
+interface WsServerEnvelope { event: string; data?: unknown; }
 
 export function use_grid_stream_socket({
   visible_device_ids,
@@ -60,24 +54,14 @@ export function use_grid_stream_socket({
   status_cb_ref.current = on_device_status_changed;
 
   const register_canvas_sink = useCallback(
-    (
-      device_id: string,
-      handler: DeviceCanvasFrameHandler | null,
-      sink_key = 'grid',
-    ) => {
+    (device_id: string, handler: DeviceCanvasFrameHandler | null, sink_key = 'grid') => {
       if (handler) {
         let map = sinks_ref.current.get(device_id);
-        if (!map) {
-          map = new Map();
-          sinks_ref.current.set(device_id, map);
-        }
+        if (!map) { map = new Map(); sinks_ref.current.set(device_id, map); }
         map.set(sink_key, handler);
       } else {
         const map = sinks_ref.current.get(device_id);
-        if (map) {
-          map.delete(sink_key);
-          if (map.size === 0) sinks_ref.current.delete(device_id);
-        }
+        if (map) { map.delete(sink_key); if (map.size === 0) sinks_ref.current.delete(device_id); }
       }
     },
     [],
@@ -91,12 +75,19 @@ export function use_grid_stream_socket({
   }, []);
 
   const subscribe_focus_stream = useCallback(
-    (master_device_id: string, focus_fps = 30, focus_max_size = 1080) => {
+    (
+      master_device_id: string,
+      slave_device_ids: string[] = [],
+      focus_fps = 60,
+      focus_max_size = 960,
+    ) => {
       active_focus_id_ref.current = master_device_id;
       send_ws_json('stream:subscribe_focus', {
         master_device_id,
+        slave_device_ids,
         fps: focus_fps,
         max_size: focus_max_size,
+        prefer_jpeg: !is_h264_webcodecs_supported(),
       });
     },
     [send_ws_json],
@@ -155,8 +146,9 @@ export function use_grid_stream_socket({
             event: 'stream:subscribe_focus',
             data: {
               master_device_id: active_focus_id_ref.current,
-              fps: 30,
-              max_size: 1080,
+              fps: 60,
+              max_size: 960,
+              prefer_jpeg: !is_h264_webcodecs_supported(),
             },
           }),
         );

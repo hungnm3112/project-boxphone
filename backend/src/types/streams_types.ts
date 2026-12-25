@@ -40,6 +40,7 @@ export interface SubscribeFocusPayload {
   fps?: number;
   max_size?: number;
   bitrate?: number;
+  prefer_jpeg?: boolean;
 }
 
 export interface UnsubscribeFocusPayload {

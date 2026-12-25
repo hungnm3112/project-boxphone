@@ -1,3 +1,6 @@
+// Mở rộng libuv threadpool lên 16 luồng cho thư viện nén ảnh C++ sharp trên dàn 38+ máy
+process.env.UV_THREADPOOL_SIZE ??= '16';
+
 import {
   BadRequestException,
   ValidationError,
