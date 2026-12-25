@@ -123,6 +123,7 @@ export function attach_scrcpy_h264_parser(
   const handle_close = () => on_drop(session);
   session.video_socket.on('close', handle_close);
   session.video_socket.on('error', handle_close);
+  session.control_socket.on('close', handle_close);
   session.control_socket.on('error', handle_close);
   session.proc_socket.on('error', () => undefined);
 }

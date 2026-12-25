@@ -1,20 +1,13 @@
 'use client';
 
-import {
-  useEffect,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ArrowLeft, Circle, Loader2, Menu, Smartphone } from 'lucide-react';
 import { compute_contained_canvas_ratio } from '@/lib/canvas_pointer_ratio';
 import { cn } from '@/lib/cn';
 import { H264WebCodecsCanvasPlayer } from '@/lib/h264_webcodecs_player';
 import {
-  type DecodedBinaryStreamFrame,
-  type DeviceCanvasFrameHandler,
-  STREAM_CODEC_FLAGS,
-  type WsControlInputPayload,
+  type DecodedBinaryStreamFrame, type DeviceCanvasFrameHandler,
+  STREAM_CODEC_FLAGS, type WsControlInputPayload,
 } from '@/types/streams';
 import type { DeviceItem } from '@/types/devices';
 
@@ -38,17 +31,12 @@ export function FocusMasterStage({
   const mounted_ref = useRef(true);
   const has_frame_ref = useRef(false);
   const is_pressing_ref = useRef(false);
+  const is_dragging_ref = useRef(false);
   const last_move_sent_ref = useRef(0);
-  const last_pos_ref = useRef<{ x_ratio: number; y_ratio: number }>({
-    x_ratio: 0.5,
-    y_ratio: 0.5,
-  });
-
+  const down_pos_ref = useRef({ x_ratio: 0.5, y_ratio: 0.5 });
+  const last_pos_ref = useRef({ x_ratio: 0.5, y_ratio: 0.5 });
   const [has_frame, set_has_frame] = useState(false);
-  const [touch_ripple, set_touch_ripple] = useState<{
-    x_pct: number;
-    y_pct: number;
-  } | null>(null);
+  const [touch_ripple, set_touch_ripple] = useState<{ x_pct: number; y_pct: number } | null>(null);
 
   useEffect(() => {
     mounted_ref.current = true;
@@ -132,6 +120,8 @@ export function FocusMasterStage({
     if (!pt) return;
 
     is_pressing_ref.current = true;
+    is_dragging_ref.current = false;
+    down_pos_ref.current = pt;
     last_pos_ref.current = pt;
     last_move_sent_ref.current = performance.now();
     set_touch_ripple({ x_pct: pt.x_ratio * 100, y_pct: pt.y_ratio * 100 });
@@ -154,6 +144,16 @@ export function FocusMasterStage({
     );
     if (!pt) return;
 
+    if (!is_dragging_ref.current) {
+      const dist = Math.hypot(
+        pt.x_ratio - down_pos_ref.current.x_ratio,
+        pt.y_ratio - down_pos_ref.current.y_ratio,
+      );
+      // Bỏ qua rung tay nhỏ (< 1.2% màn hình) để cú click nhanh luôn trúng chuẩn điểm chạm
+      if (dist < 0.012) return;
+      is_dragging_ref.current = true;
+    }
+
     last_pos_ref.current = pt;
     set_touch_ripple({ x_pct: pt.x_ratio * 100, y_pct: pt.y_ratio * 100 });
 
@@ -173,16 +173,19 @@ export function FocusMasterStage({
   const finish_pointer_gesture = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!is_pressing_ref.current) return;
     is_pressing_ref.current = false;
+    const was_dragging = is_dragging_ref.current;
+    is_dragging_ref.current = false;
     setTimeout(() => set_touch_ripple(null), 120);
 
-    const pt =
-      (canvas_ref.current
-        ? compute_contained_canvas_ratio(
-            evt.clientX,
-            evt.clientY,
-            canvas_ref.current,
-          )
-        : null) ?? last_pos_ref.current;
+    const pt = was_dragging
+      ? ((canvas_ref.current
+          ? compute_contained_canvas_ratio(
+              evt.clientX,
+              evt.clientY,
+              canvas_ref.current,
+            )
+          : null) ?? last_pos_ref.current)
+      : down_pos_ref.current;
 
     on_dispatch_input({
       master_device_id: master_device._id,

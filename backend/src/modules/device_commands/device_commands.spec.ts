@@ -75,7 +75,7 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
     });
   });
 
-  describe('scrcpy_control_encoder (32B touch, 28B keycode, clipboard & H.264 IDR)', () => {
+  describe('scrcpy_control_encoder (28B touch, 28B keycode, clipboard & H.264 IDR)', () => {
     it('encodes binary touch, keycode, and clipboard packets matching scrcpy-server v1.25', () => {
       const touch_down = encode_scrcpy_touch_event({
         action: 'down',
@@ -84,12 +84,13 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
         video_width: 464,
         video_height: 960,
       });
-      expect(touch_down.length).toBe(32);
+      expect(touch_down.length).toBe(28);
       expect(touch_down.readUInt8(0)).toBe(2);
       expect(touch_down.readUInt8(1)).toBe(0);
       expect(touch_down.readInt32BE(10)).toBe(232);
       expect(touch_down.readInt32BE(14)).toBe(480);
       expect(touch_down.readUInt16BE(22)).toBe(0xffff);
+      expect(touch_down.readInt32BE(24)).toBe(1);
 
       const key_pkt = encode_scrcpy_keycode_tap(3);
       expect(key_pkt.length).toBe(28);

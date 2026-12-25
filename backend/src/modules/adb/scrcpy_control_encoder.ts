@@ -1,6 +1,10 @@
 /**
  * Binary Control Protocol Encoder for `scrcpy-server v1.25` (`ControlMessageReader`).
- * Zero JVM spawn overhead — writes directly to persistent `localabstract:scrcpy` socket (~1-3ms).
+ *
+ * Exact byte layouts in `scrcpy v1.25`:
+ * - `TYPE_INJECT_KEYCODE` (0)     : 14 bytes (`[1B type][1B action][4B keycode][4B repeat][4B meta]`)
+ * - `TYPE_INJECT_TOUCH_EVENT` (2) : 28 bytes (`[1B type][1B action][8B pointerId][4B x][4B y][2B w][2B h][2B pressure][4B buttons]`)
+ * - `TYPE_SET_CLIPBOARD` (9)      : 14 + N bytes (`[1B type][8B sequence][1B paste][4B len][N UTF-8 bytes]`)
  */
 
 const TYPE_INJECT_KEYCODE = 0;
@@ -15,7 +19,7 @@ const AKEY_EVENT_ACTION_DOWN = 0;
 const AKEY_EVENT_ACTION_UP = 1;
 
 const AMOTION_EVENT_BUTTON_PRIMARY = 1;
-const POINTER_ID_FINGER_0 = 0n;
+const POINTER_ID_MOUSE = -1n;
 
 function clamp_coord(ratio: number, max_dim: number): number {
   const safe_dim = Math.max(1, Math.round(max_dim));
@@ -33,7 +37,7 @@ export function encode_scrcpy_touch_event(params: {
   video_width: number;
   video_height: number;
 }): Buffer {
-  const buf = Buffer.alloc(32);
+  const buf = Buffer.alloc(28);
   const is_up = params.action === 'up';
   const android_action =
     params.action === 'down'
@@ -49,14 +53,13 @@ export function encode_scrcpy_touch_event(params: {
 
   buf.writeUInt8(TYPE_INJECT_TOUCH_EVENT, 0);
   buf.writeUInt8(android_action, 1);
-  buf.writeBigInt64BE(POINTER_ID_FINGER_0, 2);
+  buf.writeBigInt64BE(POINTER_ID_MOUSE, 2);
   buf.writeInt32BE(x, 10);
   buf.writeInt32BE(y, 14);
   buf.writeUInt16BE(vw, 18);
   buf.writeUInt16BE(vh, 20);
   buf.writeUInt16BE(is_up ? 0x0000 : 0xffff, 22);
-  buf.writeInt32BE(AMOTION_EVENT_BUTTON_PRIMARY, 24);
-  buf.writeInt32BE(is_up ? 0 : AMOTION_EVENT_BUTTON_PRIMARY, 28);
+  buf.writeInt32BE(is_up ? 0 : AMOTION_EVENT_BUTTON_PRIMARY, 24);
   return buf;
 }
 
