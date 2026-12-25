@@ -2,48 +2,55 @@
   "version": "2.0.0",
   "tasks": [
     {
-      "label": "BoxPhone: Chạy Toàn Bộ Server (Backend 1860 + Frontend 1300)",
-      "dependsOn": [
-        "BoxPhone: Backend NestJS (Port 1860)",
-        "BoxPhone: Frontend Next.js (Port 1300)"
-      ],
-      "dependsOrder": "parallel",
-      "group": {
-        "kind": "build",
-        "isDefault": true
-      },
-      "problemMatcher": []
-    },
-    {
-      "label": "BoxPhone: Backend NestJS (Port 1860)",
+      "label": "BoxPhone: 1. Backend NestJS (Port 1860)",
       "type": "shell",
       "command": "pnpm --filter backend start:dev",
-      "isBackground": true,
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PATH": "${env:LOCALAPPDATA}\\pnpm\\bin;${env:PATH}"
+        }
+      },
       "presentation": {
         "reveal": "always",
         "panel": "dedicated",
-        "group": "boxphone-servers",
         "clear": true
       },
       "problemMatcher": []
     },
     {
-      "label": "BoxPhone: Frontend Next.js (Port 1300)",
+      "label": "BoxPhone: 2. Frontend Next.js (Port 1300)",
       "type": "shell",
       "command": "pnpm --filter frontend dev",
-      "isBackground": true,
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PATH": "${env:LOCALAPPDATA}\\pnpm\\bin;${env:PATH}"
+        }
+      },
       "presentation": {
         "reveal": "always",
         "panel": "dedicated",
-        "group": "boxphone-servers",
         "clear": true
       },
       "problemMatcher": []
     },
     {
-      "label": "BoxPhone: Giải Phóng Cổng Server (1300 & 1860)",
+      "label": "BoxPhone: Start All 2 Servers (1860 + 1300)",
+      "dependsOn": [
+        "BoxPhone: 1. Backend NestJS (Port 1860)",
+        "BoxPhone: 2. Frontend Next.js (Port 1300)"
+      ],
+      "dependsOrder": "parallel",
+      "problemMatcher": []
+    },
+    {
+      "label": "BoxPhone: Stop All 2 Servers (1860 + 1300)",
       "type": "shell",
-      "command": "powershell -NoProfile -Command \"$pids = Get-NetTCPConnection -LocalPort 1300,1860 -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique; if ($pids) { Stop-Process -Id $pids -Force; Write-Host 'Da dung server tren cong 1300 & 1860' } else { Write-Host 'Cong 1300 & 1860 dang ranh' }\"",
+      "command": "$ports = @(1300, 1860); $pids = Get-NetTCPConnection -LocalPort $ports -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique; if ($pids) { foreach ($p in $pids) { taskkill /PID $p /T /F 2>$null | Out-Null }; Write-Host 'Da tat sach 2 server BoxPhone tren cong 1300 & 1860.' } else { Write-Host 'Cong 1300 & 1860 hien dang ranh.' }",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
       "presentation": {
         "reveal": "always",
         "panel": "shared"
