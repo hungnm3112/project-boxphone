@@ -162,7 +162,7 @@ export class DeviceCommandsService {
         fast_scrcpy_ids: fast_ids,
       });
       if (fast_ids.size < combined_ids.length && this.focus_session_manager) {
-        const missing = combined_ids.filter((id) => !fast_ids.has(id)).slice(0, 14);
+        const missing = combined_ids.filter((id) => !fast_ids.has(id)).slice(0, 45);
         if (missing.length > 0) {
           void warm_slave_sessions_bg(
             client_id,

@@ -25,8 +25,10 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   is_isolated_fb = false,
   is_master = false,
   is_slave = false,
+  is_marquee_preview = false,
   compact_mode,
   register_canvas_sink,
+  should_ignore_click,
   on_open_focus,
   on_toggle_slave,
 }: {
@@ -35,12 +37,14 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   is_isolated_fb?: boolean;
   is_master?: boolean;
   is_slave?: boolean;
+  is_marquee_preview?: boolean;
   compact_mode: boolean;
   register_canvas_sink: (
     device_id: string,
     handler: DeviceCanvasFrameHandler | null,
     sink_key?: string,
   ) => void;
+  should_ignore_click?: () => boolean;
   on_open_focus?: (device: DeviceItem) => void;
   on_toggle_slave?: (device: DeviceItem) => void;
 }) {
@@ -48,6 +52,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   const decoding_ref = useRef(false);
   const mounted_ref = useRef(true);
   const has_frame_ref = useRef(false);
+  const single_click_timer_ref = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [has_frame, set_has_frame] = useState(false);
 
   useEffect(() => {
@@ -104,6 +109,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
     return () => {
       mounted_ref.current = false;
       has_frame_ref.current = false;
+      if (single_click_timer_ref.current) clearTimeout(single_click_timer_ref.current);
       register_canvas_sink(device._id, null, 'grid');
       if (canvas_el) {
         canvas_el.width = 0;
@@ -114,26 +120,26 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
 
   const is_offline = device.connection_status === 'offline';
   const can_control = !is_offline && !is_isolated_fb && Boolean(on_open_focus);
-  const can_slave =
-    !is_offline && !is_isolated_fb && !is_master && Boolean(on_toggle_slave);
-  const slot_label =
-    device.slot_number !== null
-      ? String(device.slot_number).padStart(2, '0')
-      : '—';
+  const can_slave = !is_offline && !is_isolated_fb && !is_master && Boolean(on_toggle_slave);
+  const slot_label = device.slot_number !== null ? String(device.slot_number).padStart(2, '0') : '—';
 
   return (
     <div
+      data-device-card-id={device._id}
+      data-slave-eligible={can_slave ? '1' : '0'}
       className={cn(
-        'group flex flex-col overflow-hidden rounded-xl bg-surface-card transition',
+        'group flex select-none flex-col overflow-hidden rounded-xl bg-surface-card transition',
         is_master
           ? 'border-2 border-primary shadow-lg shadow-primary/25'
-          : is_slave
-            ? 'border-2 border-emerald-400 shadow-md shadow-emerald-500/20'
-            : device.connection_status === 'online'
-              ? 'border border-surface-border hover:border-primary'
-              : device.connection_status === 'busy'
-                ? 'border border-amber-500/50'
-                : 'border border-surface-border/60 opacity-80',
+          : is_marquee_preview
+            ? 'border-2 border-emerald-300 ring-2 ring-emerald-400/60 shadow-lg shadow-emerald-500/30'
+            : is_slave
+              ? 'border-2 border-emerald-400 shadow-md shadow-emerald-500/20'
+              : device.connection_status === 'online'
+                ? 'border border-surface-border hover:border-primary'
+                : device.connection_status === 'busy'
+                  ? 'border border-amber-500/50'
+                  : 'border border-surface-border/60 opacity-80',
       )}
     >
       {/* Header thẻ máy + nút chọn Slave đồng bộ trực tiếp trên lưới */}
@@ -213,10 +219,23 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
         )}
       </div>
 
-      {/* Khung màn hình điện thoại */}
+      {/* Khung màn hình điện thoại: Nhấp đúp (Double-click) mở Master • Click đơn chọn/bỏ chọn Slave đồng bộ */}
       <div
-        onClick={() => {
-          if (can_control && on_open_focus) on_open_focus(device);
+        title={can_control ? 'Nhấp đúp để điều khiển chính (Master) • Click đơn để chọn đồng bộ (Sync)' : undefined}
+        onClick={(evt) => {
+          if (should_ignore_click?.() || evt.detail > 1 || !can_slave) return;
+          if (single_click_timer_ref.current) clearTimeout(single_click_timer_ref.current);
+          single_click_timer_ref.current = setTimeout(() => {
+            single_click_timer_ref.current = null;
+            on_toggle_slave?.(device);
+          }, 175);
+        }}
+        onDoubleClick={() => {
+          if (single_click_timer_ref.current) {
+            clearTimeout(single_click_timer_ref.current);
+            single_click_timer_ref.current = null;
+          }
+          if (can_control) on_open_focus?.(device);
         }}
         className={cn(
           'relative aspect-[9/19] w-full bg-slate-950',

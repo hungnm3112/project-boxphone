@@ -103,6 +103,14 @@ export function use_grid_stream_socket({
     [send_ws_json],
   );
 
+  const warm_focus_slaves = useCallback(
+    (slave_device_ids: string[]) => {
+      if (slave_device_ids.length === 0) return;
+      send_ws_json('stream:warm_slaves', { slave_device_ids });
+    },
+    [send_ws_json],
+  );
+
   const send_control_input = useCallback(
     (payload: WsControlInputPayload): boolean =>
       send_ws_json('control:input', payload),
@@ -284,6 +292,7 @@ export function use_grid_stream_socket({
     register_canvas_sink,
     subscribe_focus_stream,
     unsubscribe_focus_stream,
+    warm_focus_slaves,
     send_control_input,
   };
 }

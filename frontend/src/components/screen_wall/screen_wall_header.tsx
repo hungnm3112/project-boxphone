@@ -1,12 +1,30 @@
 'use client';
 
 import Link from 'next/link';
-import { MonitorPlay, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  CheckSquare,
+  MonitorPlay,
+  MousePointerClick,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Square,
+} from 'lucide-react';
 
 export function ScreenWallHeader({
   guard_enabled,
+  has_master = false,
+  selected_slave_count = 0,
+  selectable_count = 0,
+  on_select_all_visible,
+  on_clear_slaves,
 }: {
   guard_enabled: boolean;
+  has_master?: boolean;
+  selected_slave_count?: number;
+  selectable_count?: number;
+  on_select_all_visible?: () => void;
+  on_clear_slaves?: () => void;
 }) {
   return (
     <>
@@ -19,9 +37,11 @@ export function ScreenWallHeader({
             </h1>
           </div>
           <p className="mt-0.5 text-xs text-secondary sm:text-sm">
-            Click vào màn hình máy để mở cột điều khiển bên phải; tích nút{' '}
-            <strong className="text-emerald-300">Sync</strong> trên các thẻ để
-            đồng bộ viền xanh thời gian thực.
+            <strong className="text-indigo-300">Nhấp đúp (Double-click)</strong>{' '}
+            vào màn hình máy để chọn <strong>Master</strong> •{' '}
+            <strong className="text-emerald-300">Click đơn</strong> vào các máy
+            khác hoặc <strong className="text-emerald-300">giữ chuột trái kéo quét vùng</strong>{' '}
+            để chọn đồng bộ hàng loạt.
           </p>
         </div>
 
@@ -32,6 +52,60 @@ export function ScreenWallHeader({
           <Smartphone className="h-4 w-4 shrink-0 text-primary" />
           <span>Bảng quản lý thiết bị</span>
         </Link>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-surface-border bg-surface-card/80 px-3.5 py-2 text-xs">
+        <div className="flex items-center gap-2 text-slate-200">
+          <MousePointerClick className="h-4 w-4 shrink-0 text-emerald-400" />
+          <span>
+            {has_master ? (
+              <>
+                Đang điều khiển đồng bộ{' '}
+                <strong className="text-emerald-300">
+                  {1 + selected_slave_count} máy
+                </strong>{' '}
+                (1 Master + {selected_slave_count} máy phụ Sync)
+              </>
+            ) : selected_slave_count > 0 ? (
+              <>
+                Đã quét chọn{' '}
+                <strong className="text-emerald-300">
+                  {selected_slave_count} máy phụ
+                </strong>{' '}
+                — Hãy <strong>nhấp đúp (Double-click)</strong> vào 1 máy bất kỳ
+                để mở Master điều khiển tất cả!
+              </>
+            ) : (
+              <>
+                Mẹo giống Xiaowei: Nhấp đúp mở máy chính, sau đó click hoặc giữ
+                chuột kéo khung chọn các máy muốn đồng bộ thao tác.
+              </>
+            )}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {on_select_all_visible && selectable_count > 0 && (
+            <button
+              type="button"
+              onClick={on_select_all_visible}
+              className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+            >
+              <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+              <span>Chọn tất cả ({selectable_count})</span>
+            </button>
+          )}
+          {on_clear_slaves && selected_slave_count > 0 && (
+            <button
+              type="button"
+              onClick={on_clear_slaves}
+              className="inline-flex items-center gap-1 rounded-md border border-surface-border bg-surface px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-danger hover:text-white"
+            >
+              <Square className="h-3.5 w-3.5 shrink-0" />
+              <span>Bỏ chọn Sync ({selected_slave_count})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {guard_enabled ? (

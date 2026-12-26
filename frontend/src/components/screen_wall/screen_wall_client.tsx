@@ -2,18 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
-import { Smartphone } from 'lucide-react';
 import { use_toast } from '@/components/common/toast_provider';
-import { DeviceScreenCard } from '@/components/screen_wall/device_screen_card';
 import { FocusSideDock } from '@/components/screen_wall/focus_side_dock';
+import { ScreenWallGridCanvas } from '@/components/screen_wall/screen_wall_grid_canvas';
 import { ScreenWallHeader } from '@/components/screen_wall/screen_wall_header';
 import { ScreenWallToolbar } from '@/components/screen_wall/screen_wall_toolbar';
 import { use_grid_stream_socket } from '@/hooks/use_grid_stream_socket';
 import { scan_lan_devices_action } from '@/lib/actions/devices_actions';
 import { toggle_livestream_guard_action } from '@/lib/actions/system_settings_actions';
-import { cn } from '@/lib/cn';
 import {
-  get_wall_grid_columns_class,
   is_fb_livestream_device,
   normalize_wall_filter_text,
 } from '@/lib/fb_livestream_devices';
@@ -56,6 +53,18 @@ export function ScreenWallClient({
 
   useEffect(() => set_devices(initial_devices), [initial_devices]);
   useEffect(() => set_guard_enabled(initial_guard_enabled), [initial_guard_enabled]);
+
+  const handle_commit_marquee_ids = useCallback((hit_ids: string[]) => {
+    set_selected_slave_ids((prev) => {
+      const prev_set = new Set(prev);
+      const all_already_selected = hit_ids.every((id) => prev_set.has(id));
+      if (all_already_selected) {
+        const remove_set = new Set(hit_ids);
+        return prev.filter((id) => !remove_set.has(id));
+      }
+      return Array.from(new Set([...prev, ...hit_ids]));
+    });
+  }, []);
 
   const handle_quick_scan_lan = async () => {
     if (is_scanning) return;
@@ -161,6 +170,7 @@ export function ScreenWallClient({
     register_canvas_sink,
     subscribe_focus_stream,
     unsubscribe_focus_stream,
+    warm_focus_slaves,
     send_control_input,
   } = use_grid_stream_socket({
     visible_device_ids: streamable_device_ids,
@@ -174,14 +184,22 @@ export function ScreenWallClient({
     () => devices.find((d) => d._id === focus_master_id) ?? null,
     [devices, focus_master_id],
   );
-  const slave_set = useMemo(
-    () => new Set(selected_slave_ids),
-    [selected_slave_ids],
+  const slave_set = useMemo(() => new Set(selected_slave_ids), [selected_slave_ids]);
+  const selectable_slave_ids = useMemo(
+    () => streamable_device_ids.filter((id) => id !== focus_master_id),
+    [streamable_device_ids, focus_master_id],
   );
 
   return (
     <div className="space-y-3.5">
-      <ScreenWallHeader guard_enabled={guard_enabled} />
+      <ScreenWallHeader
+        guard_enabled={guard_enabled}
+        has_master={active_master_device !== null}
+        selected_slave_count={selected_slave_ids.length}
+        selectable_count={selectable_slave_ids.length}
+        on_select_all_visible={() => set_selected_slave_ids(selectable_slave_ids)}
+        on_clear_slaves={() => set_selected_slave_ids([])}
+      />
 
       <ScreenWallToolbar
         groups={groups}
@@ -219,47 +237,23 @@ export function ScreenWallClient({
       {/* Bố cục 2 cột song song giống Xiaowei: Cột trái Lưới thiết bị | Cột phải Màn hình Master + Thanh công cụ dọc */}
       <div className="flex flex-col items-start gap-4 xl:flex-row">
         <div className="min-w-0 w-full grow">
-          {filtered_devices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-xl border border-surface-border bg-surface-card px-6 py-16 text-center">
-              <Smartphone className="h-10 w-10 shrink-0 text-secondary-muted" />
-              <h3 className="mt-3 text-sm font-semibold text-white">
-                {devices.length === 0
-                  ? 'Chưa có thiết bị BoxPhone nào trong danh sách'
-                  : 'Không có thiết bị nào khớp bộ lọc hiện tại'}
-              </h3>
-              <p className="mt-1 max-w-md text-xs text-secondary">
-                Hãy bấm nút xanh &quot;Quét nhanh LAN (:5555)&quot; trên thanh
-                công cụ để nạp toàn bộ dàn máy lên Tường màn hình.
-              </p>
-            </div>
-          ) : (
-            <div
-              className={cn(
-                'grid gap-2.5',
-                get_wall_grid_columns_class(
-                  columns,
-                  active_master_device !== null,
-                ),
-              )}
-            >
-              {filtered_devices.map((dev) => (
-                <DeviceScreenCard
-                  key={dev._id}
-                  device={dev}
-                  is_paused={is_paused}
-                  is_isolated_fb={guard_enabled && is_fb_livestream_device(dev)}
-                  is_master={focus_master_id === dev._id}
-                  is_slave={
-                    focus_master_id !== dev._id && slave_set.has(dev._id)
-                  }
-                  compact_mode={columns === 10}
-                  register_canvas_sink={register_canvas_sink}
-                  on_open_focus={(target) => set_focus_master_id(target._id)}
-                  on_toggle_slave={handle_toggle_slave_card}
-                />
-              ))}
-            </div>
-          )}
+          <ScreenWallGridCanvas
+            total_devices_count={devices.length}
+            filtered_devices={filtered_devices}
+            columns={columns}
+            has_active_master={active_master_device !== null}
+            focus_master_id={focus_master_id}
+            slave_set={slave_set}
+            is_paused={is_paused}
+            guard_enabled={guard_enabled}
+            register_canvas_sink={register_canvas_sink}
+            on_open_focus={(target) => {
+              set_focus_master_id(target._id);
+              set_selected_slave_ids((prev) => prev.filter((id) => id !== target._id));
+            }}
+            on_toggle_slave={handle_toggle_slave_card}
+            on_commit_marquee_ids={handle_commit_marquee_ids}
+          />
         </div>
 
         {active_master_device && (
@@ -274,6 +268,7 @@ export function ScreenWallClient({
             register_canvas_sink={register_canvas_sink}
             subscribe_focus_stream={subscribe_focus_stream}
             unsubscribe_focus_stream={unsubscribe_focus_stream}
+            warm_focus_slaves={warm_focus_slaves}
             send_control_input={send_control_input}
           />
         )}

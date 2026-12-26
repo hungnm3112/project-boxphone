@@ -48,6 +48,10 @@ export interface UnsubscribeFocusPayload {
   master_device_id?: string;
 }
 
+export interface WarmSlavesPayload {
+  slave_device_ids: string[];
+}
+
 export type ControlInputActionType =
   | 'tap'
   | 'swipe'

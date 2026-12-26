@@ -19,7 +19,10 @@ import { AdbManagerService } from '../adb/adb_manager_service';
 import { ScrcpyFocusSessionManager } from '../adb/scrcpy_focus_session_manager';
 import { Device, DeviceDocument } from '../devices/schemas/device_schema';
 import { SystemSettingsService } from '../system_settings/system_settings_service';
-import { try_attach_h264_focus_and_slaves } from './scrcpy_focus_orchestrator';
+import {
+  try_attach_h264_focus_and_slaves,
+  warm_slave_sessions_bg,
+} from './scrcpy_focus_orchestrator';
 import {
   broadcast_packet_deduped,
   clamp_stream_int,
@@ -133,7 +136,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 2_500_000;
 
     if (!payload.prefer_jpeg && this.focus_session_manager) {
-      const slave_ids = sanitize_device_id_list(payload.slave_device_ids, 16);
+      const slave_ids = sanitize_device_id_list(payload.slave_device_ids, 45);
       const h264_res = await try_attach_h264_focus_and_slaves({
         client_id,
         master_id: valid[0],
@@ -178,6 +181,20 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       `${client_id}:focus`,
       master_device_id ? [master_device_id] : undefined,
     );
+  }
+
+  warm_slaves(client_id: string, slave_device_ids: string[]): number {
+    if (!this.focus_session_manager) return 0;
+    const valid = sanitize_device_id_list(slave_device_ids, 45);
+    if (valid.length > 0) {
+      void warm_slave_sessions_bg(
+        client_id,
+        valid,
+        this.device_model,
+        this.focus_session_manager,
+      );
+    }
+    return valid.length;
   }
 
   private async attach_subscribers(params: {

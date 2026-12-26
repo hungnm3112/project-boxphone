@@ -25,6 +25,7 @@ export function FocusSideDock({
   register_canvas_sink,
   subscribe_focus_stream,
   unsubscribe_focus_stream,
+  warm_focus_slaves,
   send_control_input,
 }: {
   master_device: DeviceItem;
@@ -47,6 +48,7 @@ export function FocusSideDock({
     force_fresh?: boolean,
   ) => void;
   unsubscribe_focus_stream: (master_device_id?: string) => void;
+  warm_focus_slaves: (slave_device_ids: string[]) => void;
   send_control_input: (payload: WsControlInputPayload) => boolean;
 }) {
   const [is_editing_master, set_is_editing_master] = useState(false);
@@ -69,6 +71,7 @@ export function FocusSideDock({
 
   const slaves_ref = useRef(valid_slave_ids);
   slaves_ref.current = valid_slave_ids;
+  const slaves_key = valid_slave_ids.join(',');
 
   useEffect(() => {
     subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 800, false);
@@ -76,6 +79,12 @@ export function FocusSideDock({
       unsubscribe_focus_stream(master_device._id);
     };
   }, [master_device._id, subscribe_focus_stream, unsubscribe_focus_stream]);
+
+  useEffect(() => {
+    if (slaves_ref.current.length > 0) {
+      warm_focus_slaves(slaves_ref.current);
+    }
+  }, [slaves_key, warm_focus_slaves]);
 
   return (
     <aside className="flex w-full shrink-0 flex-col items-center gap-3 sm:flex-row sm:items-start sm:justify-center xl:sticky xl:top-4 xl:w-auto">

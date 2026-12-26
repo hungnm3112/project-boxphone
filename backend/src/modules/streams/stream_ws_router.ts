@@ -8,6 +8,7 @@ import {
   SubscribeGridPayload,
   UnsubscribeFocusPayload,
   UnsubscribeGridPayload,
+  WarmSlavesPayload,
   WsIncomingMessage,
   WsOutgoingMessage,
 } from '../../types/streams_types';
@@ -96,6 +97,18 @@ export class StreamWsRouter {
           this.send_json(ctx.ws, {
             event: 'stream:unsubscribed_focus',
             data: { removed },
+          });
+          return;
+        }
+        case 'stream:warm_slaves': {
+          const payload = (parsed.data ?? {}) as WarmSlavesPayload;
+          const warming = this.scrcpy_stream_service.warm_slaves(
+            ctx.client_id,
+            payload.slave_device_ids ?? [],
+          );
+          this.send_json(ctx.ws, {
+            event: 'stream:warming_slaves',
+            data: { warming },
           });
           return;
         }

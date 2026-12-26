@@ -86,21 +86,26 @@ export async function warm_slave_sessions_bg(
   const slaves = await device_model
     .find({ _id: { $in: slave_ids }, status: 1 })
     .select(
-      '_id serial mac_address ip_address adb_port screen_width screen_height',
+      '_id serial mac_address ip_address adb_port screen_width screen_height connection_status',
     )
     .lean();
 
-  await Promise.all(
-    slaves.map((s) =>
-      focus_manager.warm_slave_control_session(client_id, {
-        device_id: String(s._id),
-        serial: s.serial,
-        mac_address: s.mac_address ?? null,
-        ip_address: s.ip_address,
-        adb_port: s.adb_port,
-        screen_width: s.screen_width,
-        screen_height: s.screen_height,
-      }),
-    ),
-  );
+  const online_slaves = slaves.filter((s) => s.connection_status !== 'offline');
+  const batch_size = 5;
+  for (let i = 0; i < online_slaves.length; i += batch_size) {
+    const chunk = online_slaves.slice(i, i + batch_size);
+    await Promise.all(
+      chunk.map((s) =>
+        focus_manager.warm_slave_control_session(client_id, {
+          device_id: String(s._id),
+          serial: s.serial,
+          mac_address: s.mac_address ?? null,
+          ip_address: s.ip_address,
+          adb_port: s.adb_port,
+          screen_width: s.screen_width,
+          screen_height: s.screen_height,
+        }),
+      ),
+    );
+  }
 }
