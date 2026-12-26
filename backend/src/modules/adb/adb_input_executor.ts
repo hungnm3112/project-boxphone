@@ -1,7 +1,15 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { execFile } from 'child_process';
+import { existsSync } from 'fs';
+import { promisify } from 'util';
 import { AdbBlacklistGuard } from './adb_blacklist_guard';
 import { check_tcp_port_open } from './adb_probe_parser';
 import { AdbSmartSocketClient } from './adb_smart_socket_client';
+
+const exec_file_async = promisify(execFile);
+const DEFAULT_XIAOWEI_ADB_PATH =
+  'C:\\Program Files (x86)\\xiaowei_android\\tools\\adb.exe';
 
 export interface AdbTargetDeviceIdentity {
   serial: string;
@@ -11,11 +19,12 @@ export interface AdbTargetDeviceIdentity {
 }
 
 /**
- * Executes low-latency input/system shell commands on physical BoxPhone devices
- * via SmartSocket (`5037/5038`) while strictly enforcing `AdbBlacklistGuard`.
+ * Executes low-latency input/system shell commands & APK installs on physical BoxPhone
+ * devices via SmartSocket (`5037/5038`) while strictly enforcing `AdbBlacklistGuard`.
  */
 @Injectable()
 export class AdbInputExecutor {
+  private readonly adb_executable: string;
   private readonly port_cache = new Map<
     string,
     { server_port: number; expires_at: number }
@@ -24,15 +33,21 @@ export class AdbInputExecutor {
   constructor(
     private readonly blacklist_guard: AdbBlacklistGuard,
     private readonly smart_socket: AdbSmartSocketClient,
-  ) {}
+    private readonly config_service?: ConfigService,
+  ) {
+    const cfg_adb =
+      this.config_service?.get<string>('ADB_EXECUTABLE_PATH')?.trim() ??
+      DEFAULT_XIAOWEI_ADB_PATH;
+    this.adb_executable = existsSync(cfg_adb) ? cfg_adb : 'adb';
+  }
 
-  async execute_device_shell_command(
+  async execute_device_shell_output(
     device: AdbTargetDeviceIdentity,
     shell_cmd: string,
-    timeout_ms = 3000,
-  ): Promise<boolean> {
+    timeout_ms = 5000,
+  ): Promise<string | null> {
     if (this.blacklist_guard.is_device_blacklisted(device)) {
-      return false;
+      return null;
     }
 
     const transport_key = `${device.ip_address}:${device.adb_port}`;
@@ -41,7 +56,7 @@ export class AdbInputExecutor {
       device.adb_port,
     );
     if (!server_port) {
-      return false;
+      return null;
     }
 
     const out = await this.smart_socket.exec_device_shell(
@@ -52,10 +67,81 @@ export class AdbInputExecutor {
     );
     if (out === null) {
       this.port_cache.delete(transport_key);
-      return false;
+      return null;
     }
 
-    return true;
+    return out;
+  }
+
+  async execute_device_shell_command(
+    device: AdbTargetDeviceIdentity,
+    shell_cmd: string,
+    timeout_ms = 3000,
+  ): Promise<boolean> {
+    const out = await this.execute_device_shell_output(
+      device,
+      shell_cmd,
+      timeout_ms,
+    );
+    return out !== null;
+  }
+
+  async install_apk_on_device(
+    device: AdbTargetDeviceIdentity,
+    local_apk_abs_path: string,
+    timeout_ms = 120_000,
+  ): Promise<{ ok: boolean; detail: string }> {
+    if (this.blacklist_guard.is_device_blacklisted(device)) {
+      return {
+        ok: false,
+        detail: 'Thiết bị đang nằm trong danh sách cách ly bảo vệ Livestream FB',
+      };
+    }
+
+    const transport_key = `${device.ip_address}:${device.adb_port}`;
+    const server_port = await this.resolve_server_port(
+      device.ip_address,
+      device.adb_port,
+    );
+    if (!server_port) {
+      return {
+        ok: false,
+        detail: `Không thể kết nối ADB TCP tới ${transport_key}`,
+      };
+    }
+
+    try {
+      const { stdout, stderr } = await exec_file_async(
+        this.adb_executable,
+        [
+          '-P',
+          String(server_port),
+          '-s',
+          transport_key,
+          'install',
+          '-r',
+          '-g',
+          local_apk_abs_path,
+        ],
+        { timeout: timeout_ms, windowsHide: true },
+      );
+      const combined = `${stdout ?? ''}\n${stderr ?? ''}`.trim();
+      const is_success = /\bsuccess\b/i.test(combined);
+      return {
+        ok: is_success,
+        detail: is_success
+          ? 'Cài đặt gói APK thành công (Success)'
+          : combined.slice(0, 300) || 'Lệnh adb install không trả về Success',
+      };
+    } catch (err: unknown) {
+      return {
+        ok: false,
+        detail:
+          err instanceof Error
+            ? err.message.slice(0, 300)
+            : 'Quá thời gian hoặc lỗi kết nối khi cài đặt APK',
+      };
+    }
   }
 
   private async resolve_server_port(

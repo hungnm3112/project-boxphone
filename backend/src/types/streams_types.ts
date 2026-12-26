@@ -82,6 +82,23 @@ export interface DeviceStatusChangedPayload {
   current_job_id: string | null;
 }
 
+export interface JobProgressUpdatedPayload {
+  job_id: string;
+  ID: string;
+  job_type: 'run_script' | 'install_apk';
+  job_status: 'pending' | 'running' | 'completed' | 'stopped' | 'failed';
+  total_devices: number;
+  success_count: number;
+  failed_count: number;
+  updated_device?: {
+    device_id: string;
+    device_status: 'pending' | 'running' | 'completed' | 'failed' | 'stopped';
+    current_loop: number;
+    current_step: number;
+    error_message: string | null;
+  };
+}
+
 export interface WsIncomingMessage {
   event: string;
   data?: unknown;

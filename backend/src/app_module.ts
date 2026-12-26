@@ -18,6 +18,8 @@ import { ApkPackagesModule } from './modules/apk_packages/apk_packages_module';
 import { DeviceCommandsModule } from './modules/device_commands/device_commands_module';
 import { DeviceGroupsModule } from './modules/device_groups/device_groups_module';
 import { DevicesModule } from './modules/devices/devices_module';
+import { ExecutionJobsModule } from './modules/execution_jobs/execution_jobs_module';
+import { ExecutionLogsModule } from './modules/execution_logs/execution_logs_module';
 import { FilesModule } from './modules/files/files_module';
 import { ScriptsModule } from './modules/scripts/scripts_module';
 import { StreamsModule } from './modules/streams/streams_module';
@@ -91,6 +93,8 @@ import { SystemSettingsModule } from './modules/system_settings/system_settings_
     FilesModule,
     ApkPackagesModule,
     ScriptsModule,
+    ExecutionLogsModule,
+    ExecutionJobsModule,
   ],
   controllers: [AppController],
   providers: [
