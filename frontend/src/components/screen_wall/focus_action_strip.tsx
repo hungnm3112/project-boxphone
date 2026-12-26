@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowUp, CheckSquare, Circle, CornerDownLeft,
+  ArrowDown, ArrowLeft, ArrowUp, BatteryCharging, CheckSquare, Circle, CornerDownLeft,
   Delete, FolderSync, Hash, Loader2, Power, RotateCcw, Send, Square,
   Sun, Volume1, Volume2, X,
 } from 'lucide-react';
@@ -13,15 +13,9 @@ import type { DeviceItem } from '@/types/devices';
 import type { WsControlInputPayload } from '@/types/streams';
 
 export function FocusActionStrip({
-  master_device,
-  candidate_slaves_count,
-  selected_slave_ids,
-  on_select_all_slaves,
-  on_select_same_group,
-  on_clear_slaves,
-  on_open_edit_device,
-  on_close,
-  on_dispatch_input,
+  master_device, candidate_slaves_count, selected_slave_ids,
+  on_select_all_slaves, on_select_same_group, on_clear_slaves,
+  on_open_edit_device, on_close, on_dispatch_input,
 }: {
   master_device: DeviceItem;
   candidate_slaves_count: number;
@@ -37,12 +31,30 @@ export function FocusActionStrip({
   const [unicode_input, set_unicode_input] = useState('');
   const [is_reboot_open, set_is_reboot_open] = useState(false);
   const [is_rebooting, set_is_rebooting] = useState(false);
+  const [is_boosting_battery, set_is_boosting_battery] = useState(false);
 
   const total_targets = 1 + selected_slave_ids.length;
-  const slot_label =
-    master_device.slot_number !== null
-      ? String(master_device.slot_number).padStart(2, '0')
-      : '—';
+  const slot_label = master_device.slot_number !== null ? String(master_device.slot_number).padStart(2, '0') : '—';
+
+  const handle_boost_battery = async () => {
+    if (is_boosting_battery) return;
+    set_is_boosting_battery(true);
+    try {
+      const res = await execute_batch_device_command_action({
+        device_ids: [master_device._id, ...selected_slave_ids],
+        command_type: 'mock_battery_full',
+      });
+      if (!res.success) {
+        show_error(res.message);
+        return;
+      }
+      show_success(`Đã kích 100% Pin & Đang sạc cho ${res.data.succeeded}/${res.data.total} máy`);
+    } catch {
+      show_error('Lỗi kết nối khi kích 100% Pin thiết bị');
+    } finally {
+      set_is_boosting_battery(false);
+    }
+  };
 
   const send_key = (key_code: number) => {
     on_dispatch_input({
@@ -179,27 +191,15 @@ export function FocusActionStrip({
           className="w-full rounded-lg border border-surface-border bg-surface px-2.5 py-1.5 text-xs text-white placeholder-secondary-muted outline-none focus:border-emerald-400"
         />
         <div className="grid grid-cols-3 gap-1">
-          <button
-            type="submit"
-            disabled={unicode_input.length === 0}
-            className="inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-          >
+          <button type="submit" disabled={unicode_input.length === 0} className="inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-50">
             <Send className="h-3 w-3 shrink-0" />
             <span>Gửi</span>
           </button>
-          <button
-            type="button"
-            onClick={() => send_key(67)}
-            className="inline-flex items-center justify-center gap-1 rounded-md border border-surface-border bg-surface py-1 text-[11px] text-slate-200 hover:text-white"
-          >
+          <button type="button" onClick={() => send_key(67)} className="inline-flex items-center justify-center gap-1 rounded-md border border-surface-border bg-surface py-1 text-[11px] text-slate-200 hover:text-white">
             <Delete className="h-3 w-3 shrink-0" />
             <span>Del</span>
           </button>
-          <button
-            type="button"
-            onClick={() => send_key(66)}
-            className="inline-flex items-center justify-center gap-1 rounded-md border border-surface-border bg-surface py-1 text-[11px] text-slate-200 hover:text-white"
-          >
+          <button type="button" onClick={() => send_key(66)} className="inline-flex items-center justify-center gap-1 rounded-md border border-surface-border bg-surface py-1 text-[11px] text-slate-200 hover:text-white">
             <CornerDownLeft className="h-3 w-3 shrink-0" />
             <span>Enter</span>
           </button>
@@ -215,6 +215,19 @@ export function FocusActionStrip({
         <button type="button" onClick={() => send_key(224)} className={menu_btn_cls}>
           <Sun className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span>Đánh thức sáng màn</span>
+        </button>
+        <button
+          type="button"
+          disabled={is_boosting_battery}
+          onClick={handle_boost_battery}
+          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-cyan-200 transition hover:bg-surface hover:text-white disabled:opacity-60"
+        >
+          {is_boosting_battery ? (
+            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" />
+          ) : (
+            <BatteryCharging className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+          )}
+          <span>Kích Pin 100% &amp; Sạc ({total_targets})</span>
         </button>
         <button type="button" onClick={() => send_key(26)} className={menu_btn_cls}>
           <Power className="h-3.5 w-3.5 shrink-0 text-amber-400" />

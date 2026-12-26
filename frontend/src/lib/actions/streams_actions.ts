@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { apiPost } from '@/lib/api';
 import type { BffResult } from '@/types/api';
 import type {
@@ -18,10 +19,15 @@ export async function issue_stream_ticket_action(): Promise<
 }
 
 /**
- * [API #25] POST /api/v1/device-commands — Gửi lệnh hệ thống đồng loạt (`reboot`, `wake`, `key_event`, `paste_text`).
+ * [API #25] POST /api/v1/device-commands — Gửi lệnh hệ thống đồng loạt (`reboot`, `wake`, `mock_battery_full`, `key_event`, `paste_text`).
  */
 export async function execute_batch_device_command_action(
   payload: BatchDeviceCommandPayload,
 ): Promise<BffResult<DeviceCommandSummary>> {
-  return apiPost<DeviceCommandSummary>('/device-commands', payload);
+  const res = await apiPost<DeviceCommandSummary>('/device-commands', payload);
+  if (res.success && payload.command_type === 'mock_battery_full') {
+    revalidatePath('/devices');
+    revalidatePath('/screen-wall');
+  }
+  return res;
 }

@@ -2,7 +2,9 @@
 
 import Link from 'next/link';
 import {
+  BatteryCharging,
   CheckSquare,
+  Loader2,
   MonitorPlay,
   MousePointerClick,
   ShieldAlert,
@@ -16,6 +18,9 @@ export function ScreenWallHeader({
   has_master = false,
   selected_slave_count = 0,
   selectable_count = 0,
+  battery_boost_target_count = 0,
+  is_boosting_battery = false,
+  on_boost_battery_full,
   on_select_all_visible,
   on_clear_slaves,
 }: {
@@ -23,6 +28,9 @@ export function ScreenWallHeader({
   has_master?: boolean;
   selected_slave_count?: number;
   selectable_count?: number;
+  battery_boost_target_count?: number;
+  is_boosting_battery?: boolean;
+  on_boost_battery_full?: () => void;
   on_select_all_visible?: () => void;
   on_clear_slaves?: () => void;
 }) {
@@ -84,7 +92,27 @@ export function ScreenWallHeader({
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {on_boost_battery_full && battery_boost_target_count > 0 && (
+            <button
+              type="button"
+              disabled={is_boosting_battery}
+              onClick={on_boost_battery_full}
+              title="Chạy lệnh ADB giả lập 100% Pin và trạng thái đang sạc AC/USB để chống sập nguồn & tắt cảnh báo pin yếu"
+              className="inline-flex items-center gap-1 rounded-md border border-cyan-400/40 bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {is_boosting_battery ? (
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+              ) : (
+                <BatteryCharging className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+              )}
+              <span>
+                {is_boosting_battery
+                  ? 'Đang kích pin...'
+                  : `Kích Pin 100% & Sạc (${battery_boost_target_count} máy)`}
+              </span>
+            </button>
+          )}
           {on_select_all_visible && selectable_count > 0 && (
             <button
               type="button"

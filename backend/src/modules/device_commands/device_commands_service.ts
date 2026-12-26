@@ -1,13 +1,8 @@
-import {
-  BadGatewayException,
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  Optional,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { ERROR_CODES } from '../../common/constants/error_codes';
+import { RealtimeEventsBus } from '../../common/events/realtime_events_bus';
 import { ControlInputPayload } from '../../types/streams_types';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbInputExecutor } from '../adb/adb_input_executor';
@@ -15,9 +10,9 @@ import { ScrcpyFocusSessionManager } from '../adb/scrcpy_focus_session_manager';
 import { Device, DeviceDocument } from '../devices/schemas/device_schema';
 import { warm_slave_sessions_bg } from '../streams/scrcpy_focus_orchestrator';
 import { sanitize_device_id_list } from '../streams/stream_frame_resizer';
+import { run_batch_device_command } from './batch_command_runner';
 import {
   assert_valid_ratio,
-  build_batch_shell_command,
   build_per_device_control_cmd,
   try_inject_fast_scrcpy_discrete,
 } from './coordinate_mapper';
@@ -60,6 +55,8 @@ export class DeviceCommandsService {
     private readonly adb_input_executor: AdbInputExecutor,
     @Optional()
     private readonly focus_session_manager?: ScrcpyFocusSessionManager,
+    @Optional()
+    private readonly realtime_events_bus?: RealtimeEventsBus,
   ) {}
 
   clear_client_touch_state(client_id: string): void {
@@ -69,39 +66,13 @@ export class DeviceCommandsService {
   async execute_batch_command(
     dto: ExecuteDeviceCommandDto,
   ): Promise<DeviceCommandSummary> {
-    const unique_ids = Array.from(new Set(dto.device_ids));
-    const devices = await this.device_model
-      .find({ _id: { $in: unique_ids }, status: 1 })
-      .select('_id serial mac_address ip_address adb_port connection_status')
-      .lean();
-    if (devices.length === 0) {
-      throw new NotFoundException({
-        code: ERROR_CODES.NOT_FOUND,
-        message: 'Không tìm thấy thiết bị đang hoạt động khớp danh sách yêu cầu',
-      });
-    }
-    const shell_cmd = build_batch_shell_command(dto);
-    const allowed = devices.filter(
-      (d) => d.connection_status !== 'offline' && !this.blacklist_guard.is_device_blacklisted(d),
-    );
-    if (allowed.length === 0) {
-      throw new BadGatewayException({
-        code: ERROR_CODES.DEVICE_ADB_UNREACHABLE,
-        message: 'Tất cả thiết bị đích đang mất kết nối (offline) hoặc đang cách ly Livestream',
-      });
-    }
-    const timeout = dto.command_type === 'paste_text' ? 4000 : 2500;
-    const res = await Promise.all(
-      allowed.map((d) => this.adb_input_executor.execute_device_shell_command(d, shell_cmd, timeout)),
-    );
-    const succeeded = res.filter(Boolean).length;
-    if (succeeded === 0) {
-      throw new BadGatewayException({
-        code: ERROR_CODES.DEVICE_ADB_UNREACHABLE,
-        message: 'Không thể kết nối ADB tới bất kỳ thiết bị đích nào',
-      });
-    }
-    return { total: devices.length, succeeded, failed: devices.length - succeeded };
+    return run_batch_device_command({
+      dto,
+      device_model: this.device_model,
+      blacklist_guard: this.blacklist_guard,
+      adb_input_executor: this.adb_input_executor,
+      realtime_events_bus: this.realtime_events_bus,
+    });
   }
 
   /**

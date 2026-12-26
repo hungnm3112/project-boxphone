@@ -9,6 +9,7 @@ import { ScreenWallHeader } from '@/components/screen_wall/screen_wall_header';
 import { ScreenWallToolbar } from '@/components/screen_wall/screen_wall_toolbar';
 import { use_grid_stream_socket } from '@/hooks/use_grid_stream_socket';
 import { scan_lan_devices_action } from '@/lib/actions/devices_actions';
+import { execute_batch_device_command_action } from '@/lib/actions/streams_actions';
 import { toggle_livestream_guard_action } from '@/lib/actions/system_settings_actions';
 import {
   is_fb_livestream_device,
@@ -48,6 +49,7 @@ export function ScreenWallClient({
   const [is_scanning, set_is_scanning] = useState(false);
   const [guard_enabled, set_guard_enabled] = useState(initial_guard_enabled);
   const [is_toggling_guard, set_is_toggling_guard] = useState(false);
+  const [is_boosting_battery, set_is_boosting_battery] = useState(false);
   const [focus_master_id, set_focus_master_id] = useState<string | null>(null);
   const [selected_slave_ids, set_selected_slave_ids] = useState<string[]>([]);
 
@@ -189,6 +191,37 @@ export function ScreenWallClient({
     () => streamable_device_ids.filter((id) => id !== focus_master_id),
     [streamable_device_ids, focus_master_id],
   );
+  const battery_target_ids = useMemo(() => {
+    const picked = Array.from(
+      new Set([
+        ...(focus_master_id ? [focus_master_id] : []),
+        ...selected_slave_ids,
+      ]),
+    ).filter((id) => streamable_device_ids.includes(id));
+    return picked.length > 0 ? picked : streamable_device_ids;
+  }, [focus_master_id, selected_slave_ids, streamable_device_ids]);
+
+  const handle_boost_battery_full = async () => {
+    if (is_boosting_battery || battery_target_ids.length === 0) return;
+    set_is_boosting_battery(true);
+    try {
+      const res = await execute_batch_device_command_action({
+        device_ids: battery_target_ids,
+        command_type: 'mock_battery_full',
+      });
+      if (!res.success) {
+        show_error(res.message);
+        return;
+      }
+      show_success(
+        `Đã kích 100% Pin & trạng thái Đang sạc cho ${res.data.succeeded}/${res.data.total} máy`,
+      );
+    } catch {
+      show_error('Không thể gửi lệnh kích 100% Pin lúc này');
+    } finally {
+      set_is_boosting_battery(false);
+    }
+  };
 
   return (
     <div className="space-y-3.5">
@@ -197,6 +230,9 @@ export function ScreenWallClient({
         has_master={active_master_device !== null}
         selected_slave_count={selected_slave_ids.length}
         selectable_count={selectable_slave_ids.length}
+        battery_boost_target_count={battery_target_ids.length}
+        is_boosting_battery={is_boosting_battery}
+        on_boost_battery_full={handle_boost_battery_full}
         on_select_all_visible={() => set_selected_slave_ids(selectable_slave_ids)}
         on_clear_slaves={() => set_selected_slave_ids([])}
       />

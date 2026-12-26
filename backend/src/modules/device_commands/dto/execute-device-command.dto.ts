@@ -17,6 +17,7 @@ import {
 export const BATCH_DEVICE_COMMAND_TYPES = [
   'reboot',
   'wake',
+  'mock_battery_full',
   'key_event',
   'paste_text',
 ] as const;
@@ -37,7 +38,7 @@ export class ExecuteDeviceCommandDto {
   @IsString({ message: 'Loại lệnh điều khiển phải là chuỗi ký tự' })
   @IsIn(BATCH_DEVICE_COMMAND_TYPES, {
     message:
-      'command_type chỉ chấp nhận: reboot, wake, key_event hoặc paste_text',
+      'command_type chỉ chấp nhận: reboot, wake, mock_battery_full, key_event hoặc paste_text',
   })
   command_type!: BatchDeviceCommandType;
 

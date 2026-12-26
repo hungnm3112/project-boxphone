@@ -3,11 +3,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  Loader2,
-  Radar,
-  ShieldAlert,
-  ShieldCheck,
-  Smartphone,
+  BatteryCharging, Loader2, Radar, ShieldAlert, ShieldCheck, Smartphone,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/common/confirm_modal';
 import { ListFilterBar } from '@/components/common/list_filter_bar';
@@ -17,16 +13,11 @@ import { DeviceEditModal } from '@/components/devices/device_edit_modal';
 import { DeviceStatsCards } from '@/components/devices/device_stats_cards';
 import { DevicesTable } from '@/components/devices/devices_table';
 import {
-  delete_device_action,
-  scan_lan_devices_action,
-  toggle_device_status_action,
+  delete_device_action, scan_lan_devices_action, toggle_device_status_action,
 } from '@/lib/actions/devices_actions';
+import { execute_batch_device_command_action } from '@/lib/actions/streams_actions';
 import type { PaginatedData } from '@/types/api';
-import type {
-  DeviceGroupLookup,
-  DeviceItem,
-  DeviceStatistics,
-} from '@/types/devices';
+import type { DeviceGroupLookup, DeviceItem, DeviceStatistics } from '@/types/devices';
 
 export function DevicesClient({
   paginated_devices,
@@ -49,6 +40,7 @@ export function DevicesClient({
     search_params.get('connection_status') ?? '',
   );
   const [is_scanning, set_is_scanning] = useState(false);
+  const [is_boosting_battery, set_is_boosting_battery] = useState(false);
   const [editing_device, set_editing_device] = useState<DeviceItem | null>(null);
   const [confirm_target, set_confirm_target] = useState<{
     mode: 'delete' | 'toggle_status';
@@ -73,6 +65,30 @@ export function DevicesClient({
       show_error('Lỗi kết nối khi quét mạng LAN');
     } finally {
       set_is_scanning(false);
+    }
+  };
+
+  const online_page_ids = paginated_devices.items
+    .filter((d) => d.connection_status !== 'offline' && d.status === 1)
+    .map((d) => d._id);
+
+  const handle_boost_battery = async () => {
+    if (is_boosting_battery || online_page_ids.length === 0) return;
+    set_is_boosting_battery(true);
+    try {
+      const res = await execute_batch_device_command_action({
+        device_ids: online_page_ids,
+        command_type: 'mock_battery_full',
+      });
+      if (!res.success) {
+        show_error(res.message);
+        return;
+      }
+      show_success(`Đã kích 100% Pin & Đang sạc cho ${res.data.succeeded}/${res.data.total} máy`);
+    } catch {
+      show_error('Lỗi kết nối khi gửi lệnh kích 100% Pin');
+    } finally {
+      set_is_boosting_battery(false);
     }
   };
 
@@ -125,21 +141,42 @@ export function DevicesClient({
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={is_scanning}
-          onClick={handle_scan_lan}
-          className="inline-flex items-center gap-2 self-start rounded-lg bg-success px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
-        >
-          {is_scanning ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-          ) : (
-            <Radar className="h-4 w-4 shrink-0" />
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {online_page_ids.length > 0 && (
+            <button
+              type="button"
+              disabled={is_boosting_battery}
+              onClick={handle_boost_battery}
+              className="inline-flex items-center gap-2 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3.5 py-2.5 text-sm font-semibold text-cyan-200 transition hover:bg-cyan-500/25 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {is_boosting_battery ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+              ) : (
+                <BatteryCharging className="h-4 w-4 shrink-0 text-cyan-300" />
+              )}
+              <span>
+                {is_boosting_battery
+                  ? 'Đang kích pin...'
+                  : `Kích Pin 100% & Sạc (${online_page_ids.length})`}
+              </span>
+            </button>
           )}
-          <span>
-            {is_scanning ? 'Đang quét mạng LAN...' : 'Quét mạng LAN (:5555)'}
-          </span>
-        </button>
+          <button
+            type="button"
+            disabled={is_scanning}
+            onClick={handle_scan_lan}
+            className="inline-flex items-center gap-2 rounded-lg bg-success px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {is_scanning ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+            ) : (
+              <Radar className="h-4 w-4 shrink-0" />
+            )}
+            <span>
+              {is_scanning ? 'Đang quét mạng LAN...' : 'Quét mạng LAN (:5555)'}
+            </span>
+          </button>
+        </div>
       </div>
 
       {guard_enabled ? (
@@ -213,12 +250,8 @@ export function DevicesClient({
       <DevicesTable
         items={paginated_devices.items}
         on_edit={(dev) => set_editing_device(dev)}
-        on_toggle_status={(dev) =>
-          set_confirm_target({ mode: 'toggle_status', device: dev })
-        }
-        on_delete={(dev) =>
-          set_confirm_target({ mode: 'delete', device: dev })
-        }
+        on_toggle_status={(dev) => set_confirm_target({ mode: 'toggle_status', device: dev })}
+        on_delete={(dev) => set_confirm_target({ mode: 'delete', device: dev })}
       />
 
       <PaginationBar pagination={paginated_devices.pagination} />
@@ -231,25 +264,14 @@ export function DevicesClient({
 
       <ConfirmModal
         is_open={confirm_target !== null}
-        title={
-          confirm_target?.mode === 'delete'
-            ? 'Xóa cứng thiết bị'
-            : confirm_target?.device.status === 1
-              ? 'Khóa mềm thiết bị'
-              : 'Mở khóa thiết bị'
-        }
+        title={confirm_target?.mode === 'delete' ? 'Xóa cứng thiết bị' : confirm_target?.device.status === 1 ? 'Khóa mềm thiết bị' : 'Mở khóa thiết bị'}
         description={
           confirm_target?.mode === 'delete'
             ? `Xác nhận xóa thiết bị '${confirm_target.device.name}' (${confirm_target.device.serial})? Nếu máy đã có lịch sử chạy kịch bản, hệ thống sẽ chặn xóa (409).`
             : `Thay đổi trạng thái quản lý của thiết bị '${confirm_target?.device.name ?? ''}'?`
         }
-        confirm_label={
-          confirm_target?.mode === 'delete' ? 'Xóa máy' : 'Xác nhận'
-        }
-        is_danger={
-          confirm_target?.mode === 'delete' ||
-          confirm_target?.device.status === 1
-        }
+        confirm_label={confirm_target?.mode === 'delete' ? 'Xóa máy' : 'Xác nhận'}
+        is_danger={confirm_target?.mode === 'delete' || confirm_target?.device.status === 1}
         is_loading={is_processing}
         on_confirm={handle_confirm_action}
         on_cancel={() => set_confirm_target(null)}

@@ -92,6 +92,8 @@ export function build_batch_shell_command(dto: ExecuteDeviceCommandDto): string 
       return 'svc power reboot || reboot';
     case 'wake':
       return 'input keyevent 224';
+    case 'mock_battery_full':
+      return 'dumpsys battery set ac 1; dumpsys battery set usb 1; dumpsys battery set status 2; dumpsys battery set level 100';
     case 'key_event':
       return `input keyevent ${Number(dto.key_code)}`;
     case 'paste_text':

@@ -75,6 +75,7 @@ export interface WsControlInputPayload {
 export type BatchDeviceCommandType =
   | 'reboot'
   | 'wake'
+  | 'mock_battery_full'
   | 'key_event'
   | 'paste_text';
 
