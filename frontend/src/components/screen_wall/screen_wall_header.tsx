@@ -1,17 +1,12 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import {
-  BatteryCharging,
-  CheckSquare,
-  Loader2,
-  MonitorPlay,
-  MousePointerClick,
-  ShieldAlert,
-  ShieldCheck,
-  Smartphone,
-  Square,
+  BatteryCharging, CheckSquare, Loader2, MonitorPlay, MousePointerClick,
+  Play, ShieldAlert, ShieldCheck, Smartphone, Square,
 } from 'lucide-react';
+import { LaunchJobModal } from '@/components/execution_jobs/launch_job_modal';
 
 export function ScreenWallHeader({
   guard_enabled,
@@ -19,6 +14,7 @@ export function ScreenWallHeader({
   selected_slave_count = 0,
   selectable_count = 0,
   battery_boost_target_count = 0,
+  launch_target_device_ids = [],
   is_boosting_battery = false,
   on_boost_battery_full,
   on_select_all_visible,
@@ -29,11 +25,13 @@ export function ScreenWallHeader({
   selected_slave_count?: number;
   selectable_count?: number;
   battery_boost_target_count?: number;
+  launch_target_device_ids?: string[];
   is_boosting_battery?: boolean;
   on_boost_battery_full?: () => void;
   on_select_all_visible?: () => void;
   on_clear_slaves?: () => void;
 }) {
+  const [is_launch_open, set_is_launch_open] = useState(false);
   return (
     <>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -93,6 +91,16 @@ export function ScreenWallHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {launch_target_device_ids.length > 0 && (
+            <button
+              type="button"
+              onClick={() => set_is_launch_open(true)}
+              className="inline-flex items-center gap-1 rounded-md bg-primary px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-primary-hover"
+            >
+              <Play className="h-3.5 w-3.5 shrink-0" />
+              <span>Chạy Kịch bản / APK ({launch_target_device_ids.length} máy)</span>
+            </button>
+          )}
           {on_boost_battery_full && battery_boost_target_count > 0 && (
             <button
               type="button"
@@ -153,6 +161,12 @@ export function ScreenWallHeader({
           </span>
         </div>
       )}
+
+      <LaunchJobModal
+        is_open={is_launch_open}
+        default_device_ids={launch_target_device_ids}
+        on_close={() => set_is_launch_open(false)}
+      />
     </>
   );
 }

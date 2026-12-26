@@ -4,20 +4,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
-  Copy,
-  Edit3,
-  FileCode2,
-  Loader2,
-  Lock,
-  Plus,
-  Repeat,
-  Trash2,
-  Unlock,
+  Copy, Edit3, FileCode2, Loader2, Lock, Play, Plus, Repeat, Trash2, Unlock,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/common/confirm_modal';
 import { ListFilterBar } from '@/components/common/list_filter_bar';
 import { PaginationBar } from '@/components/common/pagination_bar';
 import { use_toast } from '@/components/common/toast_provider';
+import { LaunchJobModal } from '@/components/execution_jobs/launch_job_modal';
 import {
   clone_script_action,
   delete_script_action,
@@ -40,6 +33,7 @@ export function ScriptsListClient({
     search_params.get('status') ?? '',
   );
   const [cloning_id, set_cloning_id] = useState<string | null>(null);
+  const [launch_script_id, set_launch_script_id] = useState<string | null>(null);
   const [confirm_target, set_confirm_target] = useState<{
     mode: 'delete' | 'toggle_status';
     script: ScriptSummaryItem;
@@ -207,6 +201,16 @@ export function ScriptsListClient({
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
+                        {sc.status === 1 && (
+                          <button
+                            type="button"
+                            onClick={() => set_launch_script_id(sc._id)}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                          >
+                            <Play className="h-3 w-3 shrink-0" />
+                            <span>Chạy</span>
+                          </button>
+                        )}
                         <Link
                           href={`/scripts/${sc._id}`}
                           className="inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-200 hover:bg-primary/25"
@@ -265,6 +269,13 @@ export function ScriptsListClient({
       </div>
 
       <PaginationBar pagination={paginated_scripts.pagination} />
+
+      <LaunchJobModal
+        is_open={launch_script_id !== null}
+        default_job_type="run_script"
+        default_script_id={launch_script_id ?? ''}
+        on_close={() => set_launch_script_id(null)}
+      />
 
       <ConfirmModal
         is_open={confirm_target !== null}

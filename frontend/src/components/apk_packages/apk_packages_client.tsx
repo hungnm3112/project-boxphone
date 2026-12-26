@@ -3,19 +3,14 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  Edit3,
-  FileArchive,
-  Lock,
-  Package,
-  Trash2,
-  Unlock,
-  Upload,
+  Edit3, FileArchive, Lock, Package, Play, Trash2, Unlock, Upload,
 } from 'lucide-react';
 import { ApkUploadModal } from '@/components/apk_packages/apk_upload_modal';
 import { ConfirmModal } from '@/components/common/confirm_modal';
 import { ListFilterBar } from '@/components/common/list_filter_bar';
 import { PaginationBar } from '@/components/common/pagination_bar';
 import { use_toast } from '@/components/common/toast_provider';
+import { LaunchJobModal } from '@/components/execution_jobs/launch_job_modal';
 import {
   delete_apk_package_action,
   toggle_apk_package_status_action,
@@ -37,6 +32,7 @@ export function ApkPackagesClient({
   );
   const [is_upload_open, set_is_upload_open] = useState(false);
   const [editing_apk, set_editing_apk] = useState<ApkPackageItem | null>(null);
+  const [launch_apk_id, set_launch_apk_id] = useState<string | null>(null);
   const [confirm_target, set_confirm_target] = useState<{
     mode: 'delete' | 'toggle_status';
     apk: ApkPackageItem;
@@ -187,6 +183,16 @@ export function ApkPackagesClient({
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
+                        {apk.status === 1 && (
+                          <button
+                            type="button"
+                            onClick={() => set_launch_apk_id(apk._id)}
+                            className="inline-flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-500"
+                          >
+                            <Play className="h-3 w-3 shrink-0" />
+                            <span>Cài dàn máy</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -241,6 +247,13 @@ export function ApkPackagesClient({
         is_open={is_upload_open}
         editing_apk={editing_apk}
         on_close={() => set_is_upload_open(false)}
+      />
+
+      <LaunchJobModal
+        is_open={launch_apk_id !== null}
+        default_job_type="install_apk"
+        default_apk_id={launch_apk_id ?? ''}
+        on_close={() => set_launch_apk_id(null)}
       />
 
       <ConfirmModal

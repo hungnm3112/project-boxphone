@@ -231,6 +231,7 @@ export function ScreenWallClient({
         selected_slave_count={selected_slave_ids.length}
         selectable_count={selectable_slave_ids.length}
         battery_boost_target_count={battery_target_ids.length}
+        launch_target_device_ids={battery_target_ids}
         is_boosting_battery={is_boosting_battery}
         on_boost_battery_full={handle_boost_battery_full}
         on_select_all_visible={() => set_selected_slave_ids(selectable_slave_ids)}

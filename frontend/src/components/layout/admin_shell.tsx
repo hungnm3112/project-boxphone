@@ -37,8 +37,8 @@ const NAV_ITEMS: NavMenuItem[] = [
   { href: '/device-groups', label: 'Nhóm thiết bị', icon: FolderKanban },
   { href: '/apk-packages', label: 'Kho ứng dụng APK', icon: Package },
   { href: '/scripts', label: 'Kịch bản tự động', icon: FileCode2 },
-  { href: '/execution-jobs', label: 'Phiên chạy tác vụ', icon: PlaySquare, phase_badge: 'GĐ 6' },
-  { href: '/execution-logs', label: 'Nhật ký thực thi', icon: History, phase_badge: 'GĐ 6' },
+  { href: '/execution-jobs', label: 'Phiên chạy tác vụ', icon: PlaySquare },
+  { href: '/execution-logs', label: 'Nhật ký thực thi', icon: History },
   { href: '/settings', label: 'Cấu hình hệ thống', icon: Settings },
 ];
 
