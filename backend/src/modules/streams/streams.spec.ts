@@ -192,8 +192,15 @@ describe('StreamsModule (FDD-06 — Nhịp 3A)', () => {
 
       expect(stream_service.get_active_producer_count()).toBe(1);
 
-      // Chờ khung hình đầu tiên hoàn tất nén sharp JPEG
-      await new Promise((r) => setTimeout(r, 180));
+      // Chờ khung hình đầu tiên hoàn tất nén sharp JPEG (chịu tải khi 8 Jest worker chạy song song)
+      for (
+        let tries = 0;
+        tries < 40 &&
+        (client_a_frames.length === 0 || client_b_frames.length === 0);
+        tries++
+      ) {
+        await new Promise((r) => setTimeout(r, 50));
+      }
 
       expect(client_a_frames.length).toBeGreaterThanOrEqual(1);
       expect(client_b_frames.length).toBeGreaterThanOrEqual(1);
