@@ -14,9 +14,12 @@ import { JwtAuthGuard } from './common/guards/jwt_auth_guard';
 import { RolesGuard } from './common/guards/roles_guard';
 import { AuthModule } from './modules/auth/auth_module';
 import { AdbModule } from './modules/adb/adb_module';
+import { ApkPackagesModule } from './modules/apk_packages/apk_packages_module';
 import { DeviceCommandsModule } from './modules/device_commands/device_commands_module';
 import { DeviceGroupsModule } from './modules/device_groups/device_groups_module';
 import { DevicesModule } from './modules/devices/devices_module';
+import { FilesModule } from './modules/files/files_module';
+import { ScriptsModule } from './modules/scripts/scripts_module';
 import { StreamsModule } from './modules/streams/streams_module';
 import { SystemSettingsModule } from './modules/system_settings/system_settings_module';
 
@@ -85,6 +88,9 @@ import { SystemSettingsModule } from './modules/system_settings/system_settings_
     DevicesModule,
     DeviceCommandsModule,
     StreamsModule,
+    FilesModule,
+    ApkPackagesModule,
+    ScriptsModule,
   ],
   controllers: [AppController],
   providers: [
