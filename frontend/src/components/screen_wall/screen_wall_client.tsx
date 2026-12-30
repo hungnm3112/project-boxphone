@@ -109,11 +109,16 @@ export function ScreenWallClient({
 
   const handle_toggle_slave_card = useCallback((target: DeviceItem) => {
     set_selected_slave_ids((prev) =>
-      prev.includes(target._id)
-        ? prev.filter((x) => x !== target._id)
-        : [...prev, target._id],
+      prev.includes(target._id) ? prev.filter((x) => x !== target._id) : [...prev, target._id],
     );
   }, []);
+
+  const handle_open_focus_card = useCallback((target: DeviceItem) => {
+    set_focus_master_id(target._id);
+    set_selected_slave_ids([]);
+  }, []);
+
+  const handle_close_focus = useCallback(() => set_focus_master_id(null), []);
 
   const filtered_devices = useMemo(() => {
     const kw = normalize_wall_filter_text(keyword);
@@ -259,10 +264,7 @@ export function ScreenWallClient({
             is_paused={is_paused}
             guard_enabled={guard_enabled}
             register_canvas_sink={register_canvas_sink}
-            on_open_focus={(target) => {
-              set_focus_master_id(target._id);
-              set_selected_slave_ids([]);
-            }}
+            on_open_focus={handle_open_focus_card}
             on_toggle_slave={handle_toggle_slave_card}
             on_commit_marquee_ids={handle_commit_marquee_ids}
           />
@@ -276,7 +278,7 @@ export function ScreenWallClient({
             guard_enabled={guard_enabled}
             selected_slave_ids={selected_slave_ids}
             on_change_slave_ids={set_selected_slave_ids}
-            on_close={() => set_focus_master_id(null)}
+            on_close={handle_close_focus}
             register_canvas_sink={register_canvas_sink}
             subscribe_focus_stream={subscribe_focus_stream}
             unsubscribe_focus_stream={unsubscribe_focus_stream}

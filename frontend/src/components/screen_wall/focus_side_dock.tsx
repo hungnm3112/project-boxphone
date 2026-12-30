@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DeviceEditModal } from '@/components/devices/device_edit_modal';
 import { FocusActionStrip } from '@/components/screen_wall/focus_action_strip';
 import { FocusMasterStage } from '@/components/screen_wall/focus_master_stage';
@@ -74,7 +74,7 @@ export function FocusSideDock({
   const slaves_key = valid_slave_ids.join(',');
 
   useEffect(() => {
-    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 800, false);
+    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 1600, false);
     return () => {
       unsubscribe_focus_stream(master_device._id);
     };
@@ -86,18 +86,25 @@ export function FocusSideDock({
     }
   }, [slaves_key, warm_focus_slaves]);
 
+  const handle_resync = useCallback(() => {
+    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 1600, true);
+  }, [master_device._id, subscribe_focus_stream]);
+
+  const handle_dispatch = useCallback(
+    (payload: WsControlInputPayload) => {
+      send_control_input(payload);
+    },
+    [send_control_input],
+  );
+
   return (
     <aside className="flex w-full shrink-0 flex-col items-center gap-3 sm:flex-row sm:items-start sm:justify-center xl:sticky xl:top-4 xl:w-auto">
       <FocusMasterStage
         master_device={master_device}
         slave_ids={valid_slave_ids}
         register_canvas_sink={register_canvas_sink}
-        on_request_resync={() => {
-          subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 800, true);
-        }}
-        on_dispatch_input={(payload) => {
-          send_control_input(payload);
-        }}
+        on_request_resync={handle_resync}
+        on_dispatch_input={handle_dispatch}
       />
 
       <FocusActionStrip

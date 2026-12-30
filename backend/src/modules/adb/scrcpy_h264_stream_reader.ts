@@ -29,6 +29,7 @@ export interface ActiveSyntheticSwipe {
 export interface ActiveScrcpySession {
   device_id: string;
   descriptor: ScrcpyTargetDescriptor;
+  requested_max_size: number;
   proc_socket: Socket;
   video_socket: Socket;
   control_socket: Socket;

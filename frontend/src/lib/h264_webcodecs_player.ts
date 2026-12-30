@@ -1,38 +1,19 @@
 /**
- * Zero-Latency Hardware H.264 Annex-B Decoder onto `<canvas>` using Browser WebCodecs (`VideoDecoder`).
- * - Auto-extracts `avc1.PPCCLL` (e.g. `avc1.42001f`) directly from incoming SPS NAL units.
- * - Enables `optimizeForLatency: true` so decoded frames output in < 2ms with 0 B-frame buffering.
- * - Calls `videoFrame.close()` on every single frame to guarantee 0 MB GPU VRAM leak.
+ * Zero-Latency Hardware H.264 Annex-B Decoder onto `<canvas>` using Browser WebCodecs (`VideoDecoder`)
+ * with VSync-coalesced `requestAnimationFrame` + `desynchronized: true` 2D swapchain and 0 VRAM leak.
  */
-
-import {
-  type DecodedBinaryStreamFrame,
-  STREAM_CODEC_FLAGS,
-} from '@/types/streams';
+import { type DecodedBinaryStreamFrame, STREAM_CODEC_FLAGS } from '@/types/streams';
 
 export function is_h264_webcodecs_supported(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    typeof window.VideoDecoder === 'function' &&
-    typeof window.EncodedVideoChunk === 'function'
-  );
+  return typeof window !== 'undefined' && typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function';
 }
 
-function to_hex_byte(n: number): string {
-  return n.toString(16).padStart(2, '0');
-}
+const to_hex_byte = (n: number): string => n.toString(16).padStart(2, '0');
 
-export function extract_sps_info(
-  data: Uint8Array,
-): { codec: string; sps_sig: string } | null {
+export function extract_sps_info(data: Uint8Array): { codec: string; sps_sig: string } | null {
   for (let i = 0; i < data.length - 7; i++) {
     if (data[i] !== 0 || data[i + 1] !== 0) continue;
-    let nal_offset = -1;
-    if (data[i + 2] === 1) {
-      nal_offset = i + 3;
-    } else if (data[i + 2] === 0 && data[i + 3] === 1) {
-      nal_offset = i + 4;
-    }
+    const nal_offset = data[i + 2] === 1 ? i + 3 : data[i + 2] === 0 && data[i + 3] === 1 ? i + 4 : -1;
     if (nal_offset === -1 || nal_offset + 3 >= data.length) continue;
 
     const nal_type = data[nal_offset] & 0x1f;
@@ -80,6 +61,10 @@ export class H264WebCodecsCanvasPlayer {
   private active_sps_sig: string | null = null;
   private needs_keyframe = true;
   private resync_timer: ReturnType<typeof setTimeout> | null = null;
+  private pending_frame: VideoFrame | null = null;
+  private raf_id: number | null = null;
+  private cached_canvas: HTMLCanvasElement | null = null;
+  private cached_ctx: CanvasRenderingContext2D | null = null;
   private timestamp_us = 0;
   private disposed = false;
 
@@ -117,8 +102,8 @@ export class H264WebCodecsCanvasPlayer {
       this.clear_resync_watchdog();
     }
 
-    // Ngưỡng an toàn 24 frame (~400ms @ 60fps) chỉ kích hoạt khi tab bị treo nền, tuyệt đối không rớt P-frame khi xem TikTok/YouTube!
-    if (!is_key && this.decoder.decodeQueueSize > 24) {
+    // Ngưỡng an toàn 32 frame (~530ms @ 60fps) chống rớt P-frame khi burst gói tin qua Internet VPN
+    if (!is_key && this.decoder.decodeQueueSize > 32) {
       this.mark_needs_keyframe();
       return;
     }
@@ -139,15 +124,58 @@ export class H264WebCodecsCanvasPlayer {
   dispose(): void {
     this.disposed = true;
     this.clear_resync_watchdog();
+    this.clear_pending_frame();
+    this.cached_ctx = null;
+    this.cached_canvas = null;
     if (this.decoder && this.decoder.state !== 'closed') {
-      try {
-        this.decoder.close();
-      } catch {
-        // Bỏ qua lỗi đóng
-      }
+      try { this.decoder.close(); } catch { /* ignore */ }
     }
     this.decoder = null;
   }
+
+  private clear_pending_frame(): void {
+    if (this.raf_id !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(this.raf_id);
+      this.raf_id = null;
+    }
+    if (this.pending_frame) {
+      try { this.pending_frame.close(); } catch { /* ignore */ }
+      this.pending_frame = null;
+    }
+  }
+
+  private readonly flush_pending_frame = (): void => {
+    this.raf_id = null;
+    const frame = this.pending_frame;
+    this.pending_frame = null;
+    if (!frame) return;
+    try {
+      if (this.disposed) return;
+      const cvs = this.get_canvas();
+      if (!cvs) return;
+      if (cvs.width !== frame.displayWidth || cvs.height !== frame.displayHeight) {
+        cvs.width = frame.displayWidth;
+        cvs.height = frame.displayHeight;
+        this.cached_ctx = null;
+      }
+      if (this.cached_canvas !== cvs || !this.cached_ctx) {
+        this.cached_canvas = cvs;
+        this.cached_ctx =
+          cvs.getContext('2d', { alpha: false, desynchronized: true }) ??
+          cvs.getContext('2d', { alpha: false });
+        if (this.cached_ctx) {
+          this.cached_ctx.imageSmoothingEnabled = true;
+          this.cached_ctx.imageSmoothingQuality = 'high';
+        }
+      }
+      if (this.cached_ctx) {
+        this.cached_ctx.drawImage(frame, 0, 0);
+        this.on_first_frame();
+      }
+    } finally {
+      frame.close();
+    }
+  };
 
   private mark_needs_keyframe(): void {
     this.needs_keyframe = true;
@@ -172,35 +200,24 @@ export class H264WebCodecsCanvasPlayer {
   }
 
   private recreate_decoder(codec: string, sps_sig: string | null): void {
+    this.clear_pending_frame();
     if (this.decoder && this.decoder.state !== 'closed') {
-      try {
-        this.decoder.close();
-      } catch {
-        // Bỏ qua
-      }
+      try { this.decoder.close(); } catch { /* ignore */ }
     }
 
     try {
       this.decoder = new VideoDecoder({
         output: (video_frame: VideoFrame) => {
-          try {
-            if (this.disposed) return;
-            const cvs = this.get_canvas();
-            if (!cvs) return;
-            if (
-              cvs.width !== video_frame.displayWidth ||
-              cvs.height !== video_frame.displayHeight
-            ) {
-              cvs.width = video_frame.displayWidth;
-              cvs.height = video_frame.displayHeight;
-            }
-            const ctx = cvs.getContext('2d', { alpha: false });
-            if (ctx) {
-              ctx.drawImage(video_frame, 0, 0);
-              this.on_first_frame();
-            }
-          } finally {
+          if (this.disposed) {
             video_frame.close();
+            return;
+          }
+          if (this.pending_frame) {
+            this.pending_frame.close();
+          }
+          this.pending_frame = video_frame;
+          if (this.raf_id === null) {
+            this.raf_id = window.requestAnimationFrame(this.flush_pending_frame);
           }
         },
         error: () => {
@@ -231,6 +248,7 @@ export function create_dual_codec_frame_handler(params: {
 } {
   let disposed = false;
   let decoding_jpeg = false;
+  let has_received_h264 = false;
   const h264_player = new H264WebCodecsCanvasPlayer(
     params.get_canvas,
     params.on_first_frame,
@@ -241,10 +259,14 @@ export function create_dual_codec_frame_handler(params: {
     handle_frame: (frame: DecodedBinaryStreamFrame) => {
       if (disposed || !params.get_canvas()) return;
       if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) {
+        has_received_h264 = true;
         h264_player.feed_annexb_packet(frame.frame_bytes);
         return;
       }
-      if (decoding_jpeg) return;
+      // Chặn tuyệt đối ảnh JPEG thu nhỏ của Grid (144x320) ghi đè làm nhòe khung Master HD+
+      if (has_received_h264 || Math.max(frame.width, frame.height) <= 480 || decoding_jpeg) {
+        return;
+      }
       decoding_jpeg = true;
       const copy = frame.frame_bytes.slice();
       const blob = new Blob([copy.buffer], { type: frame.mime_type });

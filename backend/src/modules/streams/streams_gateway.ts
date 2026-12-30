@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { HttpAdapterHost } from '@nestjs/core';
 import { randomUUID } from 'crypto';
 import { IncomingMessage, Server as HttpServer } from 'http';
+import { Socket } from 'net';
 import { Subscription } from 'rxjs';
 import { Duplex } from 'stream';
 import { RawData, WebSocket, WebSocketServer } from 'ws';
@@ -47,6 +48,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
   private readonly wss = new WebSocketServer({
     noServer: true,
     maxPayload: 64 * 1024,
+    perMessageDeflate: false,
   });
   private readonly clients = new Map<string, ConnectedStreamClient>();
   private readonly allowed_origins: Set<string>;
@@ -159,6 +161,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    (socket as Socket).setNoDelay?.(true);
     this.wss.handleUpgrade(req, socket, head, (ws) =>
       this.register_client(ws, ticket),
     );

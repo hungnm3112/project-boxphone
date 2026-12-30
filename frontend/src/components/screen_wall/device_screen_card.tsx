@@ -2,35 +2,17 @@
 
 import { memo, useEffect, useRef, useState } from 'react';
 import {
-  Battery,
-  CheckSquare,
-  Loader2,
-  MousePointerClick,
-  PauseCircle,
-  ShieldAlert,
-  Square,
-  WifiOff,
+  Battery, CheckSquare, Loader2, MousePointerClick, PauseCircle, ShieldAlert, Square, WifiOff,
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { get_group_dot_class } from '@/lib/group_colors';
 import type { DeviceItem } from '@/types/devices';
-import type {
-  DecodedBinaryStreamFrame,
-  DeviceCanvasFrameHandler,
-} from '@/types/streams';
+import type { DecodedBinaryStreamFrame, DeviceCanvasFrameHandler } from '@/types/streams';
 
 export const DeviceScreenCard = memo(function DeviceScreenCard({
-  device,
-  is_paused,
-  is_isolated_fb = false,
-  is_master = false,
-  is_slave = false,
-  is_marquee_preview = false,
-  compact_mode,
-  register_canvas_sink,
-  should_ignore_click,
-  on_open_focus,
-  on_toggle_slave,
+  device, is_paused, is_isolated_fb = false, is_master = false, is_slave = false,
+  is_marquee_preview = false, compact_mode, register_canvas_sink, should_ignore_click,
+  on_open_focus, on_toggle_slave,
 }: {
   device: DeviceItem;
   is_paused: boolean;
@@ -39,11 +21,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   is_slave?: boolean;
   is_marquee_preview?: boolean;
   compact_mode: boolean;
-  register_canvas_sink: (
-    device_id: string,
-    handler: DeviceCanvasFrameHandler | null,
-    sink_key?: string,
-  ) => void;
+  register_canvas_sink: (device_id: string, handler: DeviceCanvasFrameHandler | null, sink_key?: string) => void;
   should_ignore_click?: () => boolean;
   on_open_focus?: (device: DeviceItem) => void;
   on_toggle_slave?: (device: DeviceItem) => void;
@@ -56,9 +34,18 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   const [has_frame, set_has_frame] = useState(false);
 
   useEffect(() => {
-    mounted_ref.current = true;
     const canvas_el = canvas_ref.current;
+    return () => {
+      if (single_click_timer_ref.current) clearTimeout(single_click_timer_ref.current);
+      if (canvas_el) {
+        canvas_el.width = 0;
+        canvas_el.height = 0;
+      }
+    };
+  }, []);
 
+  useEffect(() => {
+    mounted_ref.current = true;
     // Khi máy đang mở trên khung Master bên phải thì tạm nhường giải mã GPU cho màn lớn
     if (is_master) {
       register_canvas_sink(device._id, null, 'grid');
@@ -108,13 +95,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
 
     return () => {
       mounted_ref.current = false;
-      has_frame_ref.current = false;
-      if (single_click_timer_ref.current) clearTimeout(single_click_timer_ref.current);
       register_canvas_sink(device._id, null, 'grid');
-      if (canvas_el) {
-        canvas_el.width = 0;
-        canvas_el.height = 0;
-      }
     };
   }, [device._id, is_master, register_canvas_sink]);
 

@@ -2,22 +2,13 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Socket } from 'net';
 import { BinaryFrameSender } from '../../types/streams_types';
 import { AdbBlacklistGuard } from './adb_blacklist_guard';
+import { AdbScrcpyTunnel, REMOTE_SCRCPY_JAR_PATH } from './adb_scrcpy_tunnel';
 import {
-  AdbScrcpyTunnel,
-  REMOTE_SCRCPY_JAR_PATH,
-} from './adb_scrcpy_tunnel';
-import {
-  encode_scrcpy_inject_text,
-  encode_scrcpy_keycode_tap,
-  encode_scrcpy_touch_event,
+  encode_scrcpy_inject_text, encode_scrcpy_keycode_tap, encode_scrcpy_touch_event,
 } from './scrcpy_control_encoder';
 import {
-  abort_active_session_swipe,
-  ActiveScrcpySession,
-  attach_scrcpy_h264_parser,
-  run_serialized_session_swipe,
-  ScrcpyTargetDescriptor,
-  teardown_scrcpy_session,
+  abort_active_session_swipe, ActiveScrcpySession, attach_scrcpy_h264_parser,
+  run_serialized_session_swipe, ScrcpyTargetDescriptor, teardown_scrcpy_session,
 } from './scrcpy_h264_stream_reader';
 
 export type { ScrcpyTargetDescriptor };
@@ -28,7 +19,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
   private readonly sessions = new Map<string, ActiveScrcpySession>();
   private readonly pending_starts = new Map<
     string,
-    Promise<ActiveScrcpySession | null>
+    { max_size: number; task: Promise<ActiveScrcpySession | null> }
   >();
 
   constructor(
@@ -46,6 +37,13 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
   has_active_video_viewers(device_id: string): boolean {
     const s = this.sessions.get(device_id);
     return Boolean(s && !s.closed && s.viewers.size > 0);
+  }
+
+  has_any_active_video_viewers(): boolean {
+    for (const s of this.sessions.values()) {
+      if (!s.closed && s.viewers.size > 0) return true;
+    }
+    return false;
   }
 
   has_fast_control_socket(device_id: string): boolean {
@@ -67,12 +65,13 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     }
 
     const existing = this.sessions.get(params.device.device_id);
-    // Chỉ tái sử dụng ngay nếu chưa có P-frame làm lệch ảnh so với IDR keyframe cuối, tránh đọng ảnh cũ (như màn TikTok cũ)!
+    const target_size = Math.min(1920, Math.max(720, params.max_size));
+    // Tuyệt đối không dùng lại phiên Slave 360px hoặc phiên đã trôi P-frame
     if (
       existing &&
       !existing.closed &&
       !params.force_fresh &&
-      existing.video_height >= 600 &&
+      existing.requested_max_size >= 720 &&
       !existing.has_delta_since_keyframe &&
       existing.last_keyframe_packet
     ) {
@@ -86,9 +85,9 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     }
 
     const started = await this.ensure_session_started(params.device, {
-      max_size: Math.min(960, Math.max(640, params.max_size)),
+      max_size: target_size,
       max_fps: Math.min(60, Math.max(30, params.max_fps)),
-      bitrate: Math.min(4_000_000, Math.max(1_800_000, params.bitrate)),
+      bitrate: Math.min(8_000_000, Math.max(2_500_000, params.bitrate)),
     });
     if (!started) return false;
 
@@ -141,23 +140,12 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     }
   }
 
-  inject_touch(
-    device_id: string,
-    action: 'down' | 'move' | 'up',
-    x_ratio: number,
-    y_ratio: number,
-  ): boolean {
+  inject_touch(device_id: string, action: 'down' | 'move' | 'up', x_ratio: number, y_ratio: number): boolean {
     const s = this.sessions.get(device_id);
     if (!s || s.closed || s.control_socket.destroyed) return false;
     if (action === 'down') abort_active_session_swipe(s);
     return s.control_socket.write(
-      encode_scrcpy_touch_event({
-        action,
-        x_ratio,
-        y_ratio,
-        video_width: s.video_width,
-        video_height: s.video_height,
-      }),
+      encode_scrcpy_touch_event({ action, x_ratio, y_ratio, video_width: s.video_width, video_height: s.video_height }),
     );
   }
 
@@ -182,16 +170,24 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     return s.control_socket.write(encode_scrcpy_inject_text(ascii_text));
   }
 
-  private ensure_session_started(
+  private async ensure_session_started(
     device: ScrcpyTargetDescriptor,
     opts: { max_size: number; max_fps: number; bitrate: number },
   ): Promise<ActiveScrcpySession | null> {
     const in_flight = this.pending_starts.get(device.device_id);
-    if (in_flight) return in_flight;
+    if (in_flight) {
+      const prev = await in_flight.task;
+      if (in_flight.max_size >= opts.max_size && prev && !prev.closed) {
+        return prev;
+      }
+      if (prev && !prev.closed) this.drop_session(prev);
+    }
     const task = this.spawn_session(device, opts).finally(() => {
-      this.pending_starts.delete(device.device_id);
+      if (this.pending_starts.get(device.device_id)?.task === task) {
+        this.pending_starts.delete(device.device_id);
+      }
     });
-    this.pending_starts.set(device.device_id, task);
+    this.pending_starts.set(device.device_id, { max_size: opts.max_size, task });
     return task;
   }
 
@@ -208,7 +204,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
     }
     await this.tunnel.kill_stale_boxphone_scrcpy(server_port, transport_serial);
 
-    const launch_cmd = `shell:CLASSPATH=${REMOTE_SCRCPY_JAR_PATH} app_process / com.genymobile.scrcpy.Server 1.25 log_level=error max_size=${opts.max_size} bit_rate=${opts.bitrate} max_fps=${opts.max_fps} tunnel_forward=true control=true cleanup=false codec_options=i-frame-interval=1 send_dummy_byte=true send_device_meta=true send_frame_meta=true`;
+    const launch_cmd = `shell:CLASSPATH=${REMOTE_SCRCPY_JAR_PATH} app_process / com.genymobile.scrcpy.Server 1.25 log_level=error max_size=${opts.max_size} bit_rate=${opts.bitrate} max_fps=${opts.max_fps} tunnel_forward=true control=true cleanup=false codec_options=i-frame-interval=2 send_dummy_byte=true send_device_meta=true send_frame_meta=true`;
 
     try {
       const proc = await this.tunnel.open_raw_device_service(
@@ -221,7 +217,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
       let video_socket: Socket | null = null;
       let init_buf: Buffer = Buffer.alloc(0);
 
-      for (let attempt = 0; attempt < 18; attempt++) {
+      for (let attempt = 0; attempt < 28; attempt++) {
         await new Promise((r) => setTimeout(r, 75));
         try {
           const cand = await this.tunnel.open_raw_device_service(
@@ -263,6 +259,7 @@ export class ScrcpyFocusSessionManager implements OnModuleDestroy {
       const session: ActiveScrcpySession = {
         device_id: device.device_id,
         descriptor: device,
+        requested_max_size: opts.max_size,
         proc_socket: proc.socket,
         video_socket,
         control_socket: ctrl.socket,

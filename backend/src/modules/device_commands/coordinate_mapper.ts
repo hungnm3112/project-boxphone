@@ -91,9 +91,9 @@ export function build_batch_shell_command(dto: ExecuteDeviceCommandDto): string 
     case 'reboot':
       return 'svc power reboot || reboot';
     case 'wake':
-      return 'input keyevent 224';
+      return 'svc power stayon true; settings put system screen_off_timeout 2147483647; input keyevent 224';
     case 'mock_battery_full':
-      return 'dumpsys battery set ac 1; dumpsys battery set usb 1; dumpsys battery set status 2; dumpsys battery set level 100';
+      return 'dumpsys battery set ac 1; dumpsys battery set usb 1; dumpsys battery set status 2; dumpsys battery set level 100; svc power stayon true; settings put system screen_off_timeout 2147483647; input keyevent 224';
     case 'open_facebook':
       return 'monkey -p com.facebook.katana -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || monkey -p com.facebook.lite -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1';
     case 'key_event':

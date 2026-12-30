@@ -79,7 +79,7 @@ export function use_grid_stream_socket({
       master_device_id: string,
       slave_device_ids: string[] = [],
       focus_fps = 60,
-      focus_max_size = 800,
+      focus_max_size = 1600,
       force_fresh = false,
     ) => {
       active_focus_id_ref.current = master_device_id;
@@ -157,7 +157,7 @@ export function use_grid_stream_socket({
             data: {
               master_device_id: active_focus_id_ref.current,
               fps: 60,
-              max_size: 800,
+              max_size: 1600,
               force_fresh: true,
               prefer_jpeg: !is_h264_webcodecs_supported(),
             },

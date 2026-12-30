@@ -1,18 +1,10 @@
-import {
-  Injectable,
-  Logger,
-  OnModuleDestroy,
-  Optional,
-} from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { Subscription } from 'rxjs';
 import { RealtimeEventsBus } from '../../common/events/realtime_events_bus';
 import {
-  BinaryFrameSender,
-  SharedDeviceProducer,
-  SubscribeFocusPayload,
-  SubscribeGridPayload,
+  BinaryFrameSender, SharedDeviceProducer, SubscribeFocusPayload, SubscribeGridPayload,
 } from '../../types/streams_types';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbManagerService } from '../adb/adb_manager_service';
@@ -20,16 +12,11 @@ import { ScrcpyFocusSessionManager } from '../adb/scrcpy_focus_session_manager';
 import { Device, DeviceDocument } from '../devices/schemas/device_schema';
 import { SystemSettingsService } from '../system_settings/system_settings_service';
 import {
-  try_attach_h264_focus_and_slaves,
-  warm_slave_sessions_bg,
+  try_attach_h264_focus_and_slaves, warm_slave_sessions_bg,
 } from './scrcpy_focus_orchestrator';
 import {
-  broadcast_packet_deduped,
-  clamp_stream_int,
-  encode_grid_jpeg_packet,
-  remove_subscriber_from_producers,
-  sanitize_device_id_list,
-  stop_shared_producer,
+  broadcast_packet_deduped, clamp_stream_int, encode_grid_jpeg_packet,
+  remove_subscriber_from_producers, sanitize_device_id_list, stop_shared_producer,
   upsert_producer_subscriber,
 } from './stream_frame_resizer';
 
@@ -97,11 +84,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       slot_key: client_id,
       device_ids: valid_ids,
       target_fps: clamp_stream_int(payload.fps ?? settings.grid_fps ?? 3, 1, 5),
-      target_max_size: clamp_stream_int(
-        payload.max_size ?? settings.grid_max_size ?? 320,
-        160,
-        480,
-      ),
+      target_max_size: clamp_stream_int(payload.max_size ?? settings.grid_max_size ?? 320, 160, 480),
       is_focus: false,
       send_frame,
     });
@@ -111,11 +94,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     client_id: string,
     payload: SubscribeFocusPayload,
     send_frame: BinaryFrameSender,
-  ): Promise<{
-    master_subscribed: boolean;
-    skipped_blacklisted: boolean;
-    mode: 'h264' | 'jpeg';
-  }> {
+  ): Promise<{ master_subscribed: boolean; skipped_blacklisted: boolean; mode: 'h264' | 'jpeg' }> {
     this.unsubscribe_focus(client_id);
     const valid = sanitize_device_id_list([payload?.master_device_id], 1);
     if (valid.length === 0) {
@@ -123,17 +102,9 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     }
 
     const settings = await this.system_settings_service.get_default_settings();
-    const target_fps = clamp_stream_int(
-      payload.fps ?? settings.focus_fps ?? 60,
-      15,
-      60,
-    );
-    const target_max_size = clamp_stream_int(
-      payload.max_size ?? settings.focus_max_size ?? 800,
-      480,
-      1080,
-    );
-    const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 2_500_000;
+    const target_fps = clamp_stream_int(payload.fps ?? settings.focus_fps ?? 60, 15, 60);
+    const target_max_size = clamp_stream_int(payload.max_size ?? settings.focus_max_size ?? 1600, 640, 1920);
+    const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 5_000_000;
 
     if (!payload.prefer_jpeg && this.focus_session_manager) {
       const slave_ids = sanitize_device_id_list(payload.slave_device_ids, 45);
@@ -263,10 +234,12 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       this.schedule_capture(producer, 1000);
       return;
     }
-    // Semaphore <= 6 chống nghẽn băng thông LAN 100Mbps khi 35 máy Grid cùng chụp nền
+    // VIP QoS: Khi có máy Master đang xem H.264, giới hạn chụp nền Grid ở 3 luồng để các máy phụ vẫn cập nhật mượt (~2fps) mà không làm nghẽn luồng Master
     const is_grid_only = producer.effective_max_size <= 480;
-    if (is_grid_only && this.active_grid_captures >= MAX_CONCURRENT_GRID_CAPTURES) {
-      this.schedule_capture(producer, 90);
+    const focus_vip_active = Boolean(this.focus_session_manager?.has_any_active_video_viewers());
+    const grid_concurrency_cap = focus_vip_active ? 3 : MAX_CONCURRENT_GRID_CAPTURES;
+    if (is_grid_only && this.active_grid_captures >= grid_concurrency_cap) {
+      this.schedule_capture(producer, focus_vip_active ? 110 : 90);
       return;
     }
 
@@ -285,7 +258,13 @@ export class ScrcpyStreamService implements OnModuleDestroy {
         png_buffer,
         max_size: producer.effective_max_size,
       });
-      if (producer.stopped || producer.subscribers.size === 0) return;
+      if (
+        producer.stopped ||
+        producer.subscribers.size === 0 ||
+        (is_grid_only && this.focus_session_manager?.has_active_video_viewers(producer.device_id))
+      ) {
+        return;
+      }
 
       producer.consecutive_failures = 0;
       producer.last_packet = binary_packet;
@@ -302,7 +281,11 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       producer.in_flight = false;
       if (!producer.stopped && producer.subscribers.size > 0) {
         const min_delay = producer.effective_fps >= 15 ? 16 : 60;
-        const base_delay = Math.max(min_delay, Math.round(1000 / producer.effective_fps) - (Date.now() - started_at));
+        const vip_active = is_grid_only && Boolean(this.focus_session_manager?.has_any_active_video_viewers());
+        const target_period = vip_active
+          ? Math.max(480, Math.round(1000 / producer.effective_fps))
+          : Math.round(1000 / producer.effective_fps);
+        const base_delay = Math.max(min_delay, target_period - (Date.now() - started_at));
         this.schedule_capture(producer, producer.consecutive_failures >= 3 ? 1500 : base_delay);
       }
     }

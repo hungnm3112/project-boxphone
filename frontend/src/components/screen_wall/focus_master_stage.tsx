@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  memo,
   useEffect,
   useRef,
   useState,
@@ -22,7 +23,7 @@ import type {
   WsControlInputPayload,
 } from '@/types/streams';
 
-export function FocusMasterStage({
+export const FocusMasterStage = memo(function FocusMasterStage({
   master_device,
   slave_ids,
   register_canvas_sink,
@@ -294,4 +295,4 @@ export function FocusMasterStage({
       </div>
     </div>
   );
-}
+});

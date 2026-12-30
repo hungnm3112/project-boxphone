@@ -31,12 +31,12 @@ export function FocusActionStrip({
   const [unicode_input, set_unicode_input] = useState('');
   const [is_reboot_open, set_is_reboot_open] = useState(false);
   const [is_rebooting, set_is_rebooting] = useState(false);
-  const [running_cmd, set_running_cmd] = useState<'mock_battery_full' | 'open_facebook' | null>(null);
+  const [running_cmd, set_running_cmd] = useState<'mock_battery_full' | 'open_facebook' | 'wake' | null>(null);
 
   const total_targets = 1 + selected_slave_ids.length;
   const slot_label = master_device.slot_number !== null ? String(master_device.slot_number).padStart(2, '0') : '—';
 
-  const handle_quick_batch = async (command_type: 'mock_battery_full' | 'open_facebook', label: string) => {
+  const handle_quick_batch = async (command_type: 'mock_battery_full' | 'open_facebook' | 'wake', label: string) => {
     if (running_cmd) return;
     set_running_cmd(command_type);
     try {
@@ -205,9 +205,9 @@ export function FocusActionStrip({
           <Hash className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
           <span>Đổi số hiệu &amp; Tên máy</span>
         </button>
-        <button type="button" onClick={() => send_key(224)} className={menu_btn_cls}>
-          <Sun className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-          <span>Đánh thức sáng màn</span>
+        <button type="button" disabled={running_cmd !== null} onClick={() => handle_quick_batch('wake', 'bật sáng & giữ sáng màn 24/7')} className={menu_btn_cls}>
+          {running_cmd === 'wake' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-emerald-400" /> : <Sun className="h-3.5 w-3.5 shrink-0 text-emerald-400" />}
+          <span>Đánh thức &amp; Giữ sáng 24/7 ({total_targets})</span>
         </button>
         <button type="button" disabled={running_cmd !== null} onClick={() => handle_quick_batch('open_facebook', 'mở Facebook')} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-blue-300 transition hover:bg-surface hover:text-white disabled:opacity-60">
           {running_cmd === 'open_facebook' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" /> : <Facebook className="h-3.5 w-3.5 shrink-0 text-blue-400" />}
