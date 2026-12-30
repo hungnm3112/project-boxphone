@@ -5,8 +5,7 @@ import { useRouter } from 'next/navigation';
 import { use_toast } from '@/components/common/toast_provider';
 import { FocusSideDock } from '@/components/screen_wall/focus_side_dock';
 import { ScreenWallGridCanvas } from '@/components/screen_wall/screen_wall_grid_canvas';
-import { ScreenWallHeader } from '@/components/screen_wall/screen_wall_header';
-import { ScreenWallToolbar } from '@/components/screen_wall/screen_wall_toolbar';
+import { ScreenWallSidebarPanel } from '@/components/screen_wall/screen_wall_sidebar_panel';
 import { use_grid_stream_socket } from '@/hooks/use_grid_stream_socket';
 import { scan_lan_devices_action } from '@/lib/actions/devices_actions';
 import { execute_batch_device_command_action } from '@/lib/actions/streams_actions';
@@ -73,20 +72,11 @@ export function ScreenWallClient({
     set_is_scanning(true);
     try {
       const res = await scan_lan_devices_action({});
-      if (!res.success) {
-        show_error(res.message);
-        return;
-      }
+      if (!res.success) return show_error(res.message);
       const d = res.data;
-      show_success(
-        `Quét ${d.lan_subnet}: Online ${d.online_found} máy (Mới: ${d.newly_added}, Cập nhật: ${d.matched_updated}, Cách ly FB: ${d.skipped_blacklisted})`,
-      );
+      show_success(`Quét ${d.lan_subnet}: Online ${d.online_found} máy (Mới: ${d.newly_added}, Cập nhật: ${d.matched_updated}, Cách ly FB: ${d.skipped_blacklisted})`);
       start_transition(() => router.refresh());
-    } catch {
-      show_error('Không thể thực hiện quét mạng LAN lúc này');
-    } finally {
-      set_is_scanning(false);
-    }
+    } catch { show_error('Không thể thực hiện quét mạng LAN lúc này'); } finally { set_is_scanning(false); }
   };
 
   const handle_toggle_guard = async () => {
@@ -95,21 +85,10 @@ export function ScreenWallClient({
     set_is_toggling_guard(true);
     try {
       const res = await toggle_livestream_guard_action(next_val);
-      if (!res.success) {
-        show_error(res.message);
-        return;
-      }
+      if (!res.success) return show_error(res.message);
       set_guard_enabled(next_val);
-      show_success(
-        next_val
-          ? 'Đã BẬT cách ly bảo vệ 8 máy Livestream nhóm FB (01, 04, 07, 09, 15, 31, 32, 35)'
-          : 'Đã TẮT cách ly 8 máy FB — Hãy bấm "Quét nhanh LAN (:5555)" để nạp đủ 38/38 máy lên lưới!',
-      );
-    } catch {
-      show_error('Không thể thay đổi chế độ cách ly Livestream FB');
-    } finally {
-      set_is_toggling_guard(false);
-    }
+      show_success(next_val ? 'Đã BẬT cách ly bảo vệ 8 máy Livestream nhóm FB' : 'Đã TẮT cách ly 8 máy FB — Hãy bấm "Quét nhanh LAN (:5555)" để nạp đủ 38/38 máy!');
+    } catch { show_error('Không thể thay đổi chế độ cách ly Livestream FB'); } finally { set_is_toggling_guard(false); }
   };
 
   const handle_status_patch = useCallback((patch: RealtimeDeviceStatusPatch) => {
@@ -224,21 +203,8 @@ export function ScreenWallClient({
   };
 
   return (
-    <div className="space-y-3.5">
-      <ScreenWallHeader
-        guard_enabled={guard_enabled}
-        has_master={active_master_device !== null}
-        selected_slave_count={selected_slave_ids.length}
-        selectable_count={selectable_slave_ids.length}
-        battery_boost_target_count={battery_target_ids.length}
-        launch_target_device_ids={battery_target_ids}
-        is_boosting_battery={is_boosting_battery}
-        on_boost_battery_full={handle_boost_battery_full}
-        on_select_all_visible={() => set_selected_slave_ids(selectable_slave_ids)}
-        on_clear_slaves={() => set_selected_slave_ids([])}
-      />
-
-      <ScreenWallToolbar
+    <div className="space-y-2.5">
+      <ScreenWallSidebarPanel
         groups={groups}
         selected_group_id={selected_group_id}
         on_change_group={set_selected_group_id}
@@ -263,6 +229,15 @@ export function ScreenWallClient({
         stats={stats}
         visible_count={streamable_device_ids.length}
         total_count={devices.length}
+        has_master={active_master_device !== null}
+        selected_slave_count={selected_slave_ids.length}
+        selectable_count={selectable_slave_ids.length}
+        battery_boost_target_count={battery_target_ids.length}
+        launch_target_device_ids={battery_target_ids}
+        is_boosting_battery={is_boosting_battery}
+        on_boost_battery_full={handle_boost_battery_full}
+        on_select_all_visible={() => set_selected_slave_ids(selectable_slave_ids)}
+        on_clear_slaves={() => set_selected_slave_ids([])}
       />
 
       {error_hint && !is_paused && (
@@ -286,7 +261,7 @@ export function ScreenWallClient({
             register_canvas_sink={register_canvas_sink}
             on_open_focus={(target) => {
               set_focus_master_id(target._id);
-              set_selected_slave_ids((prev) => prev.filter((id) => id !== target._id));
+              set_selected_slave_ids([]);
             }}
             on_toggle_slave={handle_toggle_slave_card}
             on_commit_marquee_ids={handle_commit_marquee_ids}

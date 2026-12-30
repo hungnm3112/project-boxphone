@@ -76,6 +76,7 @@ export type BatchDeviceCommandType =
   | 'reboot'
   | 'wake'
   | 'mock_battery_full'
+  | 'open_facebook'
   | 'key_event'
   | 'paste_text';
 

@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowUp, BatteryCharging, CheckSquare, Circle, CornerDownLeft,
-  Delete, FolderSync, Hash, Loader2, Power, RotateCcw, Send, Square,
+  Delete, Facebook, FolderSync, Hash, Loader2, Power, RotateCcw, Send, Square,
   Sun, Volume1, Volume2, X,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/common/confirm_modal';
@@ -31,29 +31,22 @@ export function FocusActionStrip({
   const [unicode_input, set_unicode_input] = useState('');
   const [is_reboot_open, set_is_reboot_open] = useState(false);
   const [is_rebooting, set_is_rebooting] = useState(false);
-  const [is_boosting_battery, set_is_boosting_battery] = useState(false);
+  const [running_cmd, set_running_cmd] = useState<'mock_battery_full' | 'open_facebook' | null>(null);
 
   const total_targets = 1 + selected_slave_ids.length;
   const slot_label = master_device.slot_number !== null ? String(master_device.slot_number).padStart(2, '0') : '—';
 
-  const handle_boost_battery = async () => {
-    if (is_boosting_battery) return;
-    set_is_boosting_battery(true);
+  const handle_quick_batch = async (command_type: 'mock_battery_full' | 'open_facebook', label: string) => {
+    if (running_cmd) return;
+    set_running_cmd(command_type);
     try {
       const res = await execute_batch_device_command_action({
         device_ids: [master_device._id, ...selected_slave_ids],
-        command_type: 'mock_battery_full',
+        command_type,
       });
-      if (!res.success) {
-        show_error(res.message);
-        return;
-      }
-      show_success(`Đã kích 100% Pin & Đang sạc cho ${res.data.succeeded}/${res.data.total} máy`);
-    } catch {
-      show_error('Lỗi kết nối khi kích 100% Pin thiết bị');
-    } finally {
-      set_is_boosting_battery(false);
-    }
+      if (!res.success) return show_error(res.message);
+      show_success(`Đã ${label} cho ${res.data.succeeded}/${res.data.total} máy`);
+    } catch { show_error(`Lỗi kết nối khi ${label}`); } finally { set_running_cmd(null); }
   };
 
   const send_key = (key_code: number) => {
@@ -216,17 +209,12 @@ export function FocusActionStrip({
           <Sun className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
           <span>Đánh thức sáng màn</span>
         </button>
-        <button
-          type="button"
-          disabled={is_boosting_battery}
-          onClick={handle_boost_battery}
-          className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-cyan-200 transition hover:bg-surface hover:text-white disabled:opacity-60"
-        >
-          {is_boosting_battery ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" />
-          ) : (
-            <BatteryCharging className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-          )}
+        <button type="button" disabled={running_cmd !== null} onClick={() => handle_quick_batch('open_facebook', 'mở Facebook')} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-blue-300 transition hover:bg-surface hover:text-white disabled:opacity-60">
+          {running_cmd === 'open_facebook' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-400" /> : <Facebook className="h-3.5 w-3.5 shrink-0 text-blue-400" />}
+          <span>Vào Facebook ({total_targets})</span>
+        </button>
+        <button type="button" disabled={running_cmd !== null} onClick={() => handle_quick_batch('mock_battery_full', 'kích 100% Pin & Đang sạc')} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-cyan-200 transition hover:bg-surface hover:text-white disabled:opacity-60">
+          {running_cmd === 'mock_battery_full' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" /> : <BatteryCharging className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
           <span>Kích Pin 100% &amp; Sạc ({total_targets})</span>
         </button>
         <button type="button" onClick={() => send_key(26)} className={menu_btn_cls}>

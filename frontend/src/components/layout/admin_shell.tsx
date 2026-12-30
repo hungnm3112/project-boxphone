@@ -73,16 +73,19 @@ export function AdminShell({
     }
   };
 
+  const is_screen_wall = pathname === '/screen-wall';
+
   return (
     <div className="flex min-h-screen flex-col bg-surface lg:flex-row">
       {/* Sidebar Desktop & Mobile Drawer */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-surface-border bg-surface-card transition-transform lg:static lg:translate-x-0',
+          'fixed inset-y-0 left-0 z-40 flex w-64 shrink-0 flex-col border-r border-surface-border bg-surface-card transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0',
+          is_screen_wall && 'lg:w-72',
           is_mobile_open ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-surface-border px-4">
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-surface-border px-4">
           <Link href="/screen-wall" className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-white">
               <Cpu className="h-5 w-5 shrink-0" />
@@ -107,7 +110,7 @@ export function AdminShell({
           </button>
         </div>
 
-        <nav className="grow space-y-1 overflow-y-auto p-3">
+        <nav className="shrink-0 space-y-0.5 overflow-y-auto p-2.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const is_active =
@@ -118,7 +121,7 @@ export function AdminShell({
                 href={item.href}
                 onClick={() => set_is_mobile_open(false)}
                 className={cn(
-                  'flex items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition',
+                  'flex items-center justify-between rounded-lg px-3 py-2 text-[13px] font-medium transition',
                   is_active
                     ? 'bg-primary text-white'
                     : 'text-secondary hover:bg-surface hover:text-white',
@@ -138,7 +141,15 @@ export function AdminShell({
           })}
         </nav>
 
-        <div className="border-t border-surface-border p-3">
+        <div
+          id="screen-wall-sidebar-slot"
+          className={cn(
+            'min-h-0 grow overflow-y-auto px-2.5 pb-2.5',
+            !is_screen_wall && 'hidden lg:block',
+          )}
+        />
+
+        <div className="shrink-0 border-t border-surface-border p-2.5">
           <div className="rounded-lg bg-surface p-3">
             <p className="truncate text-ellipsis text-xs font-semibold text-white">
               {user.full_name}
@@ -184,7 +195,9 @@ export function AdminShell({
           </span>
         </header>
 
-        <main className="grow p-4 sm:p-5">{children}</main>
+        <main className={cn('grow', is_screen_wall ? 'p-2.5 sm:p-3' : 'p-4 sm:p-5')}>
+          {children}
+        </main>
       </div>
 
       <ChangePasswordModal
