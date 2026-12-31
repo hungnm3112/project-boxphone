@@ -84,14 +84,14 @@ export async function warm_slave_sessions_bg(
   focus_manager: ScrcpyFocusSessionManager,
 ): Promise<void> {
   const slaves = await device_model
-    .find({ _id: { $in: slave_ids }, status: 1 })
+    .find({ _id: { $in: slave_ids.slice(0, 45) }, status: 1 })
     .select(
       '_id serial mac_address ip_address adb_port screen_width screen_height connection_status',
     )
     .lean();
 
   const online_slaves = slaves.filter((s) => s.connection_status !== 'offline');
-  const batch_size = 5;
+  const batch_size = 4;
   for (let i = 0; i < online_slaves.length; i += batch_size) {
     const chunk = online_slaves.slice(i, i + batch_size);
     await Promise.all(

@@ -11,6 +11,16 @@ import type {
   WsControlInputPayload,
 } from '@/types/streams';
 
+export type MasterStreamQualityMode = 'live_smooth' | 'hd_sharp';
+
+const QUALITY_PRESETS: Record<
+  MasterStreamQualityMode,
+  { fps: number; max_size: number; bitrate: number }
+> = {
+  live_smooth: { fps: 30, max_size: 1120, bitrate: 2_800_000 },
+  hd_sharp: { fps: 60, max_size: 1600, bitrate: 5_000_000 },
+};
+
 /**
  * Cột điều khiển cố định nằm ngay cạnh Tường màn hình (giống bố cục Xiaowei, không dùng Popup che màn hình).
  */
@@ -46,12 +56,15 @@ export function FocusSideDock({
     focus_fps?: number,
     focus_max_size?: number,
     force_fresh?: boolean,
+    focus_bitrate?: number,
   ) => void;
   unsubscribe_focus_stream: (master_device_id?: string) => void;
   warm_focus_slaves: (slave_device_ids: string[]) => void;
   send_control_input: (payload: WsControlInputPayload) => boolean;
 }) {
   const [is_editing_master, set_is_editing_master] = useState(false);
+  const [quality_mode, set_quality_mode] =
+    useState<MasterStreamQualityMode>('live_smooth');
 
   const candidate_slaves = useMemo(
     () =>
@@ -74,11 +87,19 @@ export function FocusSideDock({
   const slaves_key = valid_slave_ids.join(',');
 
   useEffect(() => {
-    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 1600, false);
+    const p = QUALITY_PRESETS[quality_mode];
+    subscribe_focus_stream(
+      master_device._id,
+      slaves_ref.current,
+      p.fps,
+      p.max_size,
+      false,
+      p.bitrate,
+    );
     return () => {
       unsubscribe_focus_stream(master_device._id);
     };
-  }, [master_device._id, subscribe_focus_stream, unsubscribe_focus_stream]);
+  }, [master_device._id, quality_mode, subscribe_focus_stream, unsubscribe_focus_stream]);
 
   useEffect(() => {
     if (slaves_ref.current.length > 0) {
@@ -87,8 +108,20 @@ export function FocusSideDock({
   }, [slaves_key, warm_focus_slaves]);
 
   const handle_resync = useCallback(() => {
-    subscribe_focus_stream(master_device._id, slaves_ref.current, 60, 1600, true);
-  }, [master_device._id, subscribe_focus_stream]);
+    const p = QUALITY_PRESETS[quality_mode];
+    subscribe_focus_stream(
+      master_device._id,
+      slaves_ref.current,
+      p.fps,
+      p.max_size,
+      true,
+      p.bitrate,
+    );
+  }, [master_device._id, quality_mode, subscribe_focus_stream]);
+
+  const handle_toggle_quality = useCallback(() => {
+    set_quality_mode((prev) => (prev === 'live_smooth' ? 'hd_sharp' : 'live_smooth'));
+  }, []);
 
   const handle_dispatch = useCallback(
     (payload: WsControlInputPayload) => {
@@ -102,6 +135,8 @@ export function FocusSideDock({
       <FocusMasterStage
         master_device={master_device}
         slave_ids={valid_slave_ids}
+        quality_mode={quality_mode}
+        on_toggle_quality={handle_toggle_quality}
         register_canvas_sink={register_canvas_sink}
         on_request_resync={handle_resync}
         on_dispatch_input={handle_dispatch}

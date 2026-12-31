@@ -157,6 +157,7 @@ export function ScreenWallClient({
     subscribe_focus_stream,
     unsubscribe_focus_stream,
     warm_focus_slaves,
+    hover_predict_stream,
     send_control_input,
   } = use_grid_stream_socket({
     visible_device_ids: streamable_device_ids,
@@ -267,6 +268,7 @@ export function ScreenWallClient({
             on_open_focus={handle_open_focus_card}
             on_toggle_slave={handle_toggle_slave_card}
             on_commit_marquee_ids={handle_commit_marquee_ids}
+            on_hover_predict={hover_predict_stream}
           />
         </div>
 

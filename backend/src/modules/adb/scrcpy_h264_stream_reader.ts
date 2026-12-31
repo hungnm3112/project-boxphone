@@ -2,6 +2,7 @@ import { Socket } from 'net';
 import {
   BinaryFrameSender,
   STREAM_CODEC_FLAGS,
+  StreamCodecFlag,
 } from '../../types/streams_types';
 import { pack_binary_stream_frame } from '../streams/stream_frame_protocol';
 import {
@@ -28,15 +29,17 @@ export interface ActiveSyntheticSwipe {
 
 export interface ActiveScrcpySession {
   device_id: string;
+  scid_hex: string;
   descriptor: ScrcpyTargetDescriptor;
   requested_max_size: number;
   proc_socket: Socket;
   video_socket: Socket;
-  control_socket: Socket;
+  control_socket: Socket | null;
   video_width: number;
   video_height: number;
   sps_pps_config: Buffer | null;
   last_keyframe_packet: Buffer | null;
+  cached_gop: Buffer[];
   has_delta_since_keyframe: boolean;
   active_swipe: ActiveSyntheticSwipe | null;
   viewers: Map<string, BinaryFrameSender>;
@@ -50,7 +53,7 @@ export function abort_active_session_swipe(session: ActiveScrcpySession): void {
   if (!sw) return;
   session.active_swipe = null;
   for (const t of sw.timers) clearTimeout(t);
-  if (sw.in_flight && !session.closed && !session.control_socket.destroyed) {
+  if (sw.in_flight && !session.closed && session.control_socket && !session.control_socket.destroyed) {
     session.control_socket.write(
       encode_scrcpy_touch_event({
         action: 'up',
@@ -65,16 +68,11 @@ export function abort_active_session_swipe(session: ActiveScrcpySession): void {
 
 export function run_serialized_session_swipe(
   session: ActiveScrcpySession,
-  params: {
-    x0: number;
-    y0: number;
-    x1: number;
-    y1: number;
-    duration_ms: number;
-  },
+  params: { x0: number; y0: number; x1: number; y1: number; duration_ms: number },
 ): boolean {
-  if (session.closed || session.control_socket.destroyed) return false;
+  if (session.closed || !session.control_socket || session.control_socket.destroyed) return false;
   abort_active_session_swipe(session);
+  const ctrl_sock = session.control_socket;
 
   const steps = 5;
   const step_ms = Math.max(
@@ -89,7 +87,7 @@ export function run_serialized_session_swipe(
   };
   session.active_swipe = swipe_state;
 
-  const ok = session.control_socket.write(
+  const ok = ctrl_sock.write(
     encode_scrcpy_touch_event({
       action: 'down',
       x_ratio: params.x0,
@@ -98,7 +96,7 @@ export function run_serialized_session_swipe(
       video_height: session.video_height,
     }),
   );
-  if (!ok && session.control_socket.destroyed) {
+  if (!ok && ctrl_sock.destroyed) {
     session.active_swipe = null;
     return false;
   }
@@ -110,7 +108,7 @@ export function run_serialized_session_swipe(
     const is_final = i === steps;
 
     const timer = setTimeout(() => {
-      if (session.closed || session.control_socket.destroyed) return;
+      if (session.closed || ctrl_sock.destroyed) return;
       if (session.active_swipe !== swipe_state) return;
       swipe_state.last_x = xi;
       swipe_state.last_y = yi;
@@ -118,7 +116,7 @@ export function run_serialized_session_swipe(
         swipe_state.in_flight = false;
         session.active_swipe = null;
       }
-      session.control_socket.write(
+      ctrl_sock.write(
         encode_scrcpy_touch_event({
           action: is_final ? 'up' : 'move',
           x_ratio: xi,
@@ -138,36 +136,40 @@ export function teardown_scrcpy_session(session: ActiveScrcpySession): void {
   session.closed = true;
   session.viewers.clear();
   session.control_holders.clear();
+  session.cached_gop = [];
   session.video_socket.destroy();
-  session.control_socket.destroy();
+  session.control_socket?.destroy();
   session.proc_socket.destroy();
 }
 
 /**
- * Parses `scrcpy-server v1.25` 68-byte device header followed by 12-byte H.264 packet headers,
- * prepending SPS/PPS onto IDR keyframes and emitting 29-byte `/ws/streams` binary packets.
+ * Parses `scrcpy-server v2.7` 76-byte video header (`64B name + 4B codec + 4B w + 4B h`)
+ * followed by 12-byte H.264 packet headers, emitting 29-byte `/ws/streams` binary packets.
  */
 export function attach_scrcpy_h264_parser(
   session: ActiveScrcpySession,
   initial_bytes: Buffer,
   on_drop: (sess: ActiveScrcpySession) => void,
+  opts?: { codec_flag?: StreamCodecFlag; max_cached_gop_frames?: number },
 ): void {
-  let vbuf = initial_bytes;
+  const codec_flag = opts?.codec_flag ?? STREAM_CODEC_FLAGS.H264;
+  const max_gop_frames = opts?.max_cached_gop_frames ?? 10;
+  let vbuf: Buffer = initial_bytes;
   let meta_parsed = false;
 
   const process_buffer = () => {
     if (session.closed) return;
 
     if (!meta_parsed) {
-      if (vbuf.length < 68) return;
+      if (vbuf.length < 76) return;
       meta_parsed = true;
-      const vw = vbuf.readUInt16BE(64);
-      const vh = vbuf.readUInt16BE(66);
-      if (vw > 0 && vh > 0) {
+      const vw = vbuf.readUInt32BE(68);
+      const vh = vbuf.readUInt32BE(72);
+      if (vw > 0 && vw <= 8192 && vh > 0 && vh <= 8192) {
         session.video_width = vw;
         session.video_height = vh;
       }
-      vbuf = vbuf.subarray(68);
+      vbuf = vbuf.subarray(76);
     }
 
     while (vbuf.length >= 12) {
@@ -188,7 +190,8 @@ export function attach_scrcpy_h264_parser(
       }
 
       const is_idr = h264_contains_idr_keyframe(nal);
-      if (!is_idr && session.viewers.size === 0) {
+      if (!is_idr && session.viewers.size === 0 && session.cached_gop.length >= max_gop_frames) {
+        session.has_delta_since_keyframe = true;
         continue;
       }
 
@@ -199,7 +202,7 @@ export function attach_scrcpy_h264_parser(
 
       const ws_packet = pack_binary_stream_frame({
         device_id: session.device_id,
-        codec_flag: STREAM_CODEC_FLAGS.H264,
+        codec_flag,
         width: session.video_width,
         height: session.video_height,
         frame_bytes,
@@ -207,9 +210,13 @@ export function attach_scrcpy_h264_parser(
 
       if (is_idr) {
         session.last_keyframe_packet = ws_packet;
+        session.cached_gop = max_gop_frames > 0 ? [ws_packet] : [];
         session.has_delta_since_keyframe = false;
       } else {
         session.has_delta_since_keyframe = true;
+        if (session.cached_gop.length > 0 && session.cached_gop.length < max_gop_frames) {
+          session.cached_gop.push(ws_packet);
+        }
       }
 
       for (const send_fn of session.viewers.values()) {
@@ -228,7 +235,41 @@ export function attach_scrcpy_h264_parser(
   const handle_close = () => on_drop(session);
   session.video_socket.on('close', handle_close);
   session.video_socket.on('error', handle_close);
-  session.control_socket.on('close', handle_close);
-  session.control_socket.on('error', handle_close);
+  session.control_socket?.on('close', handle_close);
+  session.control_socket?.on('error', handle_close);
   session.proc_socket.on('error', () => undefined);
+}
+
+/**
+ * Reads `DeviceMessage` packets (`TYPE_CLIPBOARD = 0`, `TYPE_ACK_CLIPBOARD = 1`)
+ * sent back from `scrcpy-server v2.7` over `control_socket`.
+ */
+export function attach_scrcpy_control_reader(
+  session: ActiveScrcpySession,
+  on_clipboard?: (device_id: string, text: string) => void,
+): void {
+  if (!session.control_socket) return;
+  let cbuf: Buffer = Buffer.alloc(0);
+  session.control_socket.on('data', (chunk: Buffer) => {
+    if (session.closed) return;
+    cbuf = cbuf.length === 0 ? chunk : Buffer.concat([cbuf, chunk]);
+    while (cbuf.length >= 1) {
+      const msg_type = cbuf[0];
+      if (msg_type === 0) {
+        if (cbuf.length < 5) break;
+        const len = cbuf.readUInt32BE(1);
+        if (len > 262_144) { cbuf = Buffer.alloc(0); break; }
+        if (cbuf.length < 5 + len) break;
+        const text = cbuf.subarray(5, 5 + len).toString('utf8');
+        cbuf = cbuf.subarray(5 + len);
+        if (text) on_clipboard?.(session.device_id, text);
+      } else if (msg_type === 1) {
+        if (cbuf.length < 9) break;
+        cbuf = cbuf.subarray(9);
+      } else {
+        cbuf = Buffer.alloc(0);
+        break;
+      }
+    }
+  });
 }

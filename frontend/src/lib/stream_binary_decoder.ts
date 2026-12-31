@@ -29,7 +29,8 @@ export function decode_binary_stream_frame(
   const mime_type =
     codec_flag === STREAM_CODEC_FLAGS.PNG
       ? 'image/png'
-      : codec_flag === STREAM_CODEC_FLAGS.H264
+      : codec_flag === STREAM_CODEC_FLAGS.H264 ||
+          codec_flag === STREAM_CODEC_FLAGS.H264_GRID
         ? 'video/avc'
         : 'image/jpeg';
 

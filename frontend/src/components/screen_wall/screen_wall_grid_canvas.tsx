@@ -28,6 +28,7 @@ export function ScreenWallGridCanvas({
   on_open_focus,
   on_toggle_slave,
   on_commit_marquee_ids,
+  on_hover_predict,
 }: {
   total_devices_count: number;
   filtered_devices: DeviceItem[];
@@ -45,6 +46,7 @@ export function ScreenWallGridCanvas({
   on_open_focus: (device: DeviceItem) => void;
   on_toggle_slave: (device: DeviceItem) => void;
   on_commit_marquee_ids: (hit_ids: string[]) => void;
+  on_hover_predict?: (device_id: string) => void;
 }) {
   const grid_box_ref = useRef<HTMLDivElement | null>(null);
 
@@ -103,6 +105,7 @@ export function ScreenWallGridCanvas({
           should_ignore_click={should_ignore_card_click}
           on_open_focus={on_open_focus}
           on_toggle_slave={on_toggle_slave}
+          on_hover_predict={on_hover_predict}
         />
       ))}
 

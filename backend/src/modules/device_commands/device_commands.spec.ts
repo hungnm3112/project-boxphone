@@ -4,8 +4,11 @@ import { Model } from 'mongoose';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbInputExecutor } from '../adb/adb_input_executor';
 import {
+  ANDROID_META_CTRL_ON,
+  derive_device_scid_hex,
   encode_scrcpy_inject_text,
   encode_scrcpy_keycode_tap,
+  encode_scrcpy_set_clipboard,
   encode_scrcpy_touch_event,
   h264_contains_idr_keyframe,
 } from '../adb/scrcpy_control_encoder';
@@ -75,8 +78,11 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
     });
   });
 
-  describe('scrcpy_control_encoder (28B touch, 28B keycode, clipboard & H.264 IDR)', () => {
-    it('encodes binary touch, keycode, and clipboard packets matching scrcpy-server v1.25', () => {
+  describe('scrcpy_control_encoder v2.7 (32B touch, Dual-SCID, Ctrl+A meta, clipboard & H.264 IDR)', () => {
+    it('encodes binary touch, keycode, Dual-SCID, and clipboard packets matching scrcpy-server v2.7', () => {
+      expect(derive_device_scid_hex('grid', '6760b200000000001234abcd')).toBe('1234abcd');
+      expect(derive_device_scid_hex('master', '6760b200000000001234abcd')).toBe('2234abcd');
+
       const touch_down = encode_scrcpy_touch_event({
         action: 'down',
         x_ratio: 0.5,
@@ -84,7 +90,7 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
         video_width: 464,
         video_height: 960,
       });
-      expect(touch_down.length).toBe(28);
+      expect(touch_down.length).toBe(32);
       expect(touch_down.readUInt8(0)).toBe(2);
       expect(touch_down.readUInt8(1)).toBe(0);
       expect(touch_down.readBigInt64BE(2)).toBe(0n);
@@ -92,11 +98,18 @@ describe('DeviceCommandsModule & Synchronizer Engine (FDD-07 — Nhịp 4A)', ()
       expect(touch_down.readInt32BE(14)).toBe(480);
       expect(touch_down.readUInt16BE(22)).toBe(0xffff);
       expect(touch_down.readInt32BE(24)).toBe(0);
+      expect(touch_down.readInt32BE(28)).toBe(0);
 
-      const key_pkt = encode_scrcpy_keycode_tap(3);
-      expect(key_pkt.length).toBe(28);
-      expect(key_pkt.readInt32BE(2)).toBe(3);
-      expect(key_pkt.readInt32BE(16)).toBe(3);
+      const ctrl_a_pkt = encode_scrcpy_keycode_tap(29, ANDROID_META_CTRL_ON);
+      expect(ctrl_a_pkt.length).toBe(28);
+      expect(ctrl_a_pkt.readInt32BE(2)).toBe(29);
+      expect(ctrl_a_pkt.readInt32BE(10)).toBe(ANDROID_META_CTRL_ON);
+      expect(ctrl_a_pkt.readInt32BE(24)).toBe(ANDROID_META_CTRL_ON);
+
+      const clip_pkt = encode_scrcpy_set_clipboard('Xin chào', 7n, true);
+      expect(clip_pkt.readUInt8(0)).toBe(9);
+      expect(clip_pkt.readBigUInt64BE(1)).toBe(7n);
+      expect(clip_pkt.readUInt8(9)).toBe(1);
 
       const txt_pkt = encode_scrcpy_inject_text('https://youtube.com');
       expect(txt_pkt.readUInt8(0)).toBe(1);

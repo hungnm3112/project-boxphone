@@ -64,25 +64,74 @@ const SPECIAL_KEY_TO_ANDROID: Record<string, number> = {
   ArrowRight: 22,
 };
 
+const ANDROID_META_CTRL_ON = 0x1000;
+const ANDROID_META_SHIFT_ON = 0x0001;
+
+export type MappedCanvasKeyboardIntent =
+  | { kind: 'key'; key_code: number; meta_state?: number }
+  | { kind: 'text'; text: string }
+  | { kind: 'copy' }
+  | { kind: 'cut' }
+  | { kind: 'paste' };
+
 /**
  * Maps a physical computer keyboard `KeyboardEvent` on the Master `<canvas>`
- * to an Android `key_event` or instant character `paste_text` (for typing URLs directly!).
+ * including `Ctrl+A` (Select All), `Ctrl+C` (Copy), `Ctrl+X` (Cut), `Ctrl+V` (Paste),
+ * `Ctrl+Z/Y` (Undo/Redo), and `Ctrl+Backspace` (Delete Word).
  */
 export function map_pc_keyboard_to_android(evt: {
   key: string;
+  code?: string;
   ctrlKey: boolean;
   metaKey: boolean;
   altKey: boolean;
-}): { key_code?: number; text?: string } | null {
-  if (evt.ctrlKey || evt.metaKey || evt.altKey) {
+  shiftKey?: boolean;
+}): MappedCanvasKeyboardIntent | null {
+  if (evt.altKey) return null;
+
+  if (evt.ctrlKey || evt.metaKey) {
+    const lower = evt.key.toLowerCase();
+    const code = evt.code ?? '';
+    if (lower === 'a' || code === 'KeyA') {
+      return { kind: 'key', key_code: 29, meta_state: ANDROID_META_CTRL_ON };
+    }
+    if (lower === 'c' || code === 'KeyC') {
+      return { kind: 'copy' };
+    }
+    if (lower === 'x' || code === 'KeyX') {
+      return { kind: 'cut' };
+    }
+    if (lower === 'v' || code === 'KeyV') {
+      return { kind: 'paste' };
+    }
+    if (lower === 'z' || code === 'KeyZ') {
+      const meta = evt.shiftKey
+        ? ANDROID_META_CTRL_ON | ANDROID_META_SHIFT_ON
+        : ANDROID_META_CTRL_ON;
+      return { kind: 'key', key_code: 54, meta_state: meta };
+    }
+    if (lower === 'y' || code === 'KeyY') {
+      return { kind: 'key', key_code: 53, meta_state: ANDROID_META_CTRL_ON };
+    }
+    if (evt.key === 'Backspace') {
+      return { kind: 'key', key_code: 67, meta_state: ANDROID_META_CTRL_ON };
+    }
+    if (evt.key === 'ArrowLeft' || evt.key === 'ArrowRight') {
+      return {
+        kind: 'key',
+        key_code: SPECIAL_KEY_TO_ANDROID[evt.key],
+        meta_state: ANDROID_META_CTRL_ON,
+      };
+    }
     return null;
   }
+
   const mapped_code = SPECIAL_KEY_TO_ANDROID[evt.key];
   if (mapped_code !== undefined) {
-    return { key_code: mapped_code };
+    return { kind: 'key', key_code: mapped_code };
   }
   if (evt.key.length === 1 && /^[\x20-\x7E]$/.test(evt.key)) {
-    return { text: evt.key };
+    return { kind: 'text', text: evt.key };
   }
   return null;
 }
@@ -125,4 +174,27 @@ export function attach_canvas_wheel_scroll(
 
   canvas.addEventListener('wheel', on_wheel, { passive: false });
   return () => canvas.removeEventListener('wheel', on_wheel);
+}
+
+/**
+ * Copies the already-rendered Grid `<canvas>` bitmap onto the Master `<canvas>` in `0ms`
+ * on Double-click so switching Master devices shows an instant frame with zero black delay.
+ */
+export function seed_master_canvas_from_grid(
+  device_id: string,
+  target_canvas: HTMLCanvasElement | null,
+): boolean {
+  if (!target_canvas || typeof document === 'undefined') return false;
+  const grid_cvs = document.querySelector<HTMLCanvasElement>(
+    `canvas[data-grid-canvas-id="${device_id}"]`,
+  );
+  if (!grid_cvs || grid_cvs.width <= 0 || grid_cvs.height <= 0) return false;
+  target_canvas.width = grid_cvs.width;
+  target_canvas.height = grid_cvs.height;
+  const ctx =
+    target_canvas.getContext('2d', { alpha: false, desynchronized: true }) ??
+    target_canvas.getContext('2d', { alpha: false });
+  if (!ctx) return false;
+  ctx.drawImage(grid_cvs, 0, 0);
+  return true;
 }

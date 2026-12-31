@@ -5,6 +5,7 @@ export const STREAM_CODEC_FLAGS = {
   JPEG: 0x01,
   PNG: 0x02,
   H264: 0x03,
+  H264_GRID: 0x04,
 } as const;
 
 export type StreamCodecFlag =
@@ -50,6 +51,14 @@ export interface UnsubscribeFocusPayload {
 
 export interface WarmSlavesPayload {
   slave_device_ids: string[];
+  hd_master_pool?: boolean;
+}
+
+export interface HoverPredictPayload {
+  device_id: string | null;
+  fps?: number;
+  max_size?: number;
+  bitrate?: number;
 }
 
 export type ControlInputActionType =
@@ -59,7 +68,9 @@ export type ControlInputActionType =
   | 'touch_move'
   | 'touch_up'
   | 'key_event'
-  | 'paste_text';
+  | 'paste_text'
+  | 'copy_clipboard'
+  | 'cut_clipboard';
 
 export interface ControlInputPayload {
   master_device_id: string;
@@ -71,7 +82,13 @@ export interface ControlInputPayload {
   end_y_ratio?: number | null;
   duration_ms?: number | null;
   key_code?: number | null;
+  meta_state?: number | null;
   unicode_text?: string | null;
+}
+
+export interface DeviceClipboardPayload {
+  device_id: string;
+  text: string;
 }
 
 export interface DeviceStatusChangedPayload {

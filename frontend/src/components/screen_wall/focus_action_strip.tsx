@@ -3,40 +3,38 @@
 import { useState, type FormEvent } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowUp, BatteryCharging, CheckSquare, Circle, CornerDownLeft,
-  Delete, Facebook, FolderSync, Hash, Loader2, Power, RotateCcw, Send, Square,
-  Sun, Volume1, Volume2, X,
+  Delete, Facebook, FolderSync, Hash, Loader2, Power, RotateCcw, RotateCw, Send,
+  Smartphone, Square, Sun, Volume1, Volume2, X,
 } from 'lucide-react';
 import { ConfirmModal } from '@/components/common/confirm_modal';
 import { use_toast } from '@/components/common/toast_provider';
+import { FocusLiveLauncher } from '@/components/screen_wall/focus_live_launcher';
 import { execute_batch_device_command_action } from '@/lib/actions/streams_actions';
 import type { DeviceItem } from '@/types/devices';
 import type { WsControlInputPayload } from '@/types/streams';
+
+type QuickCmdType = 'mock_battery_full' | 'open_facebook' | 'wake' | 'rotate_portrait' | 'rotate_landscape';
 
 export function FocusActionStrip({
   master_device, candidate_slaves_count, selected_slave_ids,
   on_select_all_slaves, on_select_same_group, on_clear_slaves,
   on_open_edit_device, on_close, on_dispatch_input,
 }: {
-  master_device: DeviceItem;
-  candidate_slaves_count: number;
-  selected_slave_ids: string[];
-  on_select_all_slaves: () => void;
-  on_select_same_group: () => void;
-  on_clear_slaves: () => void;
-  on_open_edit_device: () => void;
-  on_close: () => void;
+  master_device: DeviceItem; candidate_slaves_count: number; selected_slave_ids: string[];
+  on_select_all_slaves: () => void; on_select_same_group: () => void; on_clear_slaves: () => void;
+  on_open_edit_device: () => void; on_close: () => void;
   on_dispatch_input: (payload: WsControlInputPayload) => void;
 }) {
   const { show_success, show_error } = use_toast();
   const [unicode_input, set_unicode_input] = useState('');
   const [is_reboot_open, set_is_reboot_open] = useState(false);
   const [is_rebooting, set_is_rebooting] = useState(false);
-  const [running_cmd, set_running_cmd] = useState<'mock_battery_full' | 'open_facebook' | 'wake' | null>(null);
+  const [running_cmd, set_running_cmd] = useState<QuickCmdType | null>(null);
 
   const total_targets = 1 + selected_slave_ids.length;
   const slot_label = master_device.slot_number !== null ? String(master_device.slot_number).padStart(2, '0') : '—';
 
-  const handle_quick_batch = async (command_type: 'mock_battery_full' | 'open_facebook' | 'wake', label: string) => {
+  const handle_quick_batch = async (command_type: QuickCmdType, label: string) => {
     if (running_cmd) return;
     set_running_cmd(command_type);
     try {
@@ -199,6 +197,9 @@ export function FocusActionStrip({
         </div>
       </form>
 
+      {/* Ô vào thẳng Link Live & Bookmark Fanpage 1-Click */}
+      <FocusLiveLauncher device_ids={[master_device._id, ...selected_slave_ids]} />
+
       {/* Danh sách chức năng dọc kiểu Xiaowei */}
       <div className="grow space-y-0.5 p-1.5">
         <button type="button" onClick={on_open_edit_device} className={menu_btn_cls}>
@@ -217,6 +218,16 @@ export function FocusActionStrip({
           {running_cmd === 'mock_battery_full' ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-cyan-300" /> : <BatteryCharging className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
           <span>Kích Pin 100% &amp; Sạc ({total_targets})</span>
         </button>
+        <div className="grid grid-cols-2 gap-1 px-1 py-0.5">
+          <button type="button" disabled={running_cmd !== null} onClick={() => handle_quick_batch('rotate_portrait', 'xoay dọc màn hình')} className="inline-flex items-center justify-center gap-1 rounded-md border border-surface-border bg-surface py-1.5 text-[11px] font-medium text-slate-200 hover:border-primary hover:text-white disabled:opacity-60">
+            <Smartphone className="h-3 w-3 shrink-0 text-sky-400" />
+            <span>Xoay dọc</span>
+          </button>
+          <button type="button" disabled={running_cmd !== null} onClick={() => handle_quick_batch('rotate_landscape', 'xoay ngang màn hình')} className="inline-flex items-center justify-center gap-1 rounded-md border border-surface-border bg-surface py-1.5 text-[11px] font-medium text-slate-200 hover:border-primary hover:text-white disabled:opacity-60">
+            <RotateCw className="h-3 w-3 shrink-0 text-sky-400" />
+            <span>Xoay ngang</span>
+          </button>
+        </div>
         <button type="button" onClick={() => send_key(26)} className={menu_btn_cls}>
           <Power className="h-3.5 w-3.5 shrink-0 text-amber-400" />
           <span>Phím nguồn (Tắt/Mở)</span>

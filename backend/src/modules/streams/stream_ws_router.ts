@@ -3,6 +3,7 @@ import { WebSocket } from 'ws';
 import {
   BinaryFrameSender,
   ControlInputPayload,
+  HoverPredictPayload,
   StreamTicketRecord,
   SubscribeFocusPayload,
   SubscribeGridPayload,
@@ -110,6 +111,12 @@ export class StreamWsRouter {
             event: 'stream:warming_slaves',
             data: { warming },
           });
+          return;
+        }
+        case 'stream:hover_predict': {
+          await this.scrcpy_stream_service.hover_predict_focus(
+            (parsed.data ?? {}) as HoverPredictPayload,
+          );
           return;
         }
         case 'control:input': {

@@ -1,42 +1,30 @@
 'use client';
 
 import {
-  memo,
-  useEffect,
-  useRef,
-  useState,
+  memo, useEffect, useRef, useState,
   type ClipboardEvent as ReactClipboardEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { ArrowLeft, Circle, Loader2, Menu, Smartphone } from 'lucide-react';
+import { ArrowLeft, Circle, Loader2, Menu, Smartphone, Sparkles, Zap } from 'lucide-react';
 import {
-  attach_canvas_wheel_scroll,
-  compute_contained_canvas_ratio,
-  map_pc_keyboard_to_android,
+  attach_canvas_wheel_scroll, compute_contained_canvas_ratio,
+  map_pc_keyboard_to_android, seed_master_canvas_from_grid,
 } from '@/lib/canvas_pointer_ratio';
 import { cn } from '@/lib/cn';
 import { create_dual_codec_frame_handler } from '@/lib/h264_webcodecs_player';
 import type { DeviceItem } from '@/types/devices';
-import type {
-  DeviceCanvasFrameHandler,
-  WsControlInputPayload,
-} from '@/types/streams';
+import type { DeviceCanvasFrameHandler, WsControlInputPayload } from '@/types/streams';
 
 export const FocusMasterStage = memo(function FocusMasterStage({
-  master_device,
-  slave_ids,
-  register_canvas_sink,
-  on_request_resync,
-  on_dispatch_input,
+  master_device, slave_ids, quality_mode = 'live_smooth', on_toggle_quality,
+  register_canvas_sink, on_request_resync, on_dispatch_input,
 }: {
   master_device: DeviceItem;
   slave_ids: string[];
-  register_canvas_sink: (
-    device_id: string,
-    handler: DeviceCanvasFrameHandler | null,
-    sink_key?: string,
-  ) => void;
+  quality_mode?: 'live_smooth' | 'hd_sharp';
+  on_toggle_quality?: () => void;
+  register_canvas_sink: (device_id: string, handler: DeviceCanvasFrameHandler | null, sink_key?: string) => void;
   on_request_resync?: () => void;
   on_dispatch_input: (payload: WsControlInputPayload) => void;
 }) {
@@ -54,9 +42,10 @@ export const FocusMasterStage = memo(function FocusMasterStage({
   const [touch_ripple, set_touch_ripple] = useState<{ x_pct: number; y_pct: number } | null>(null);
 
   useEffect(() => {
-    has_frame_ref.current = false;
-    set_has_frame(false);
     const canvas_el = canvas_ref.current;
+    const seeded = seed_master_canvas_from_grid(master_device._id, canvas_el);
+    has_frame_ref.current = seeded;
+    set_has_frame(seeded);
     const detach_wheel = attach_canvas_wheel_scroll(canvas_el, (swipe) => {
       sync_ctx_ref.current.on_dispatch_input({
         master_device_id: master_device._id,
@@ -83,10 +72,7 @@ export const FocusMasterStage = memo(function FocusMasterStage({
       detach_wheel();
       renderer.dispose();
       register_canvas_sink(master_device._id, null, 'focus');
-      if (canvas_el) {
-        canvas_el.width = 0;
-        canvas_el.height = 0;
-      }
+      if (canvas_el) { canvas_el.width = 0; canvas_el.height = 0; }
     };
   }, [master_device._id, register_canvas_sink]);
 
@@ -94,11 +80,7 @@ export const FocusMasterStage = memo(function FocusMasterStage({
     if (evt.button !== 0 || !canvas_ref.current) return;
     evt.currentTarget.focus();
     evt.currentTarget.setPointerCapture(evt.pointerId);
-    const pt = compute_contained_canvas_ratio(
-      evt.clientX,
-      evt.clientY,
-      canvas_ref.current,
-    );
+    const pt = compute_contained_canvas_ratio(evt.clientX, evt.clientY, canvas_ref.current);
     if (!pt) return;
 
     is_pressing_ref.current = true;
@@ -107,47 +89,25 @@ export const FocusMasterStage = memo(function FocusMasterStage({
     last_pos_ref.current = pt;
     last_move_sent_ref.current = performance.now();
     set_touch_ripple({ x_pct: pt.x_ratio * 100, y_pct: pt.y_ratio * 100 });
-
-    on_dispatch_input({
-      master_device_id: master_device._id,
-      slave_device_ids: slave_ids,
-      action_type: 'touch_down',
-      x_ratio: pt.x_ratio,
-      y_ratio: pt.y_ratio,
-    });
+    on_dispatch_input({ master_device_id: master_device._id, slave_device_ids: slave_ids, action_type: 'touch_down', x_ratio: pt.x_ratio, y_ratio: pt.y_ratio });
   };
 
   const handle_pointer_move = (evt: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!is_pressing_ref.current || !canvas_ref.current) return;
-    const pt = compute_contained_canvas_ratio(
-      evt.clientX,
-      evt.clientY,
-      canvas_ref.current,
-    );
+    const pt = compute_contained_canvas_ratio(evt.clientX, evt.clientY, canvas_ref.current);
     if (!pt) return;
 
     if (!is_dragging_ref.current) {
-      const dist = Math.hypot(
-        pt.x_ratio - down_pos_ref.current.x_ratio,
-        pt.y_ratio - down_pos_ref.current.y_ratio,
-      );
-      if (dist < 0.012) return;
+      if (Math.hypot(pt.x_ratio - down_pos_ref.current.x_ratio, pt.y_ratio - down_pos_ref.current.y_ratio) < 0.012) return;
       is_dragging_ref.current = true;
     }
-
     last_pos_ref.current = pt;
     set_touch_ripple({ x_pct: pt.x_ratio * 100, y_pct: pt.y_ratio * 100 });
 
     const now = performance.now();
     if (now - last_move_sent_ref.current >= 16) {
       last_move_sent_ref.current = now;
-      on_dispatch_input({
-        master_device_id: master_device._id,
-        slave_device_ids: slave_ids,
-        action_type: 'touch_move',
-        x_ratio: pt.x_ratio,
-        y_ratio: pt.y_ratio,
-      });
+      on_dispatch_input({ master_device_id: master_device._id, slave_device_ids: slave_ids, action_type: 'touch_move', x_ratio: pt.x_ratio, y_ratio: pt.y_ratio });
     }
   };
 
@@ -177,22 +137,47 @@ export const FocusMasterStage = memo(function FocusMasterStage({
     });
   };
 
-  const send_nav_key = (key_code: number) => {
+  const send_nav_key = (key_code: number, meta_state = 0) => {
     on_dispatch_input({
       master_device_id: master_device._id,
       slave_device_ids: slave_ids,
       action_type: 'key_event',
       key_code,
+      meta_state,
     });
   };
 
   const handle_canvas_keydown = (evt: ReactKeyboardEvent<HTMLCanvasElement>) => {
     const mapped = map_pc_keyboard_to_android(evt);
     if (!mapped) return;
+    if (mapped.kind === 'paste') {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        evt.preventDefault();
+        void navigator.clipboard
+          .readText()
+          .then((txt) => {
+            if (!txt) return;
+            on_dispatch_input({
+              master_device_id: master_device._id,
+              slave_device_ids: slave_ids,
+              action_type: 'paste_text',
+              unicode_text: txt.slice(0, 2000),
+            });
+          })
+          .catch(() => undefined);
+      }
+      return;
+    }
     evt.preventDefault();
-    if (mapped.key_code !== undefined) {
-      send_nav_key(mapped.key_code);
-    } else if (mapped.text) {
+    if (mapped.kind === 'key') {
+      send_nav_key(mapped.key_code, mapped.meta_state ?? 0);
+    } else if (mapped.kind === 'copy' || mapped.kind === 'cut') {
+      on_dispatch_input({
+        master_device_id: master_device._id,
+        slave_device_ids: slave_ids,
+        action_type: mapped.kind === 'cut' ? 'cut_clipboard' : 'copy_clipboard',
+      });
+    } else if (mapped.kind === 'text') {
       on_dispatch_input({
         master_device_id: master_device._id,
         slave_device_ids: slave_ids,
@@ -239,6 +224,23 @@ export const FocusMasterStage = memo(function FocusMasterStage({
           )}
         />
 
+        {on_toggle_quality && (
+          <button
+            type="button"
+            onClick={on_toggle_quality}
+            title={quality_mode === 'live_smooth' ? 'Đang ở chế độ Live Mượt (504p • 30fps • 2.8Mbps). Bấm để sang HD+ Siêu Nét' : 'Đang ở chế độ HD+ Siêu Nét (720p • 60fps • 5Mbps). Bấm để về Live Mượt 30fps'}
+            className={cn(
+              'absolute right-2 top-2 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold shadow-lg backdrop-blur transition',
+              quality_mode === 'live_smooth'
+                ? 'bg-emerald-600/90 text-white hover:bg-emerald-500'
+                : 'bg-indigo-600/90 text-white hover:bg-indigo-500',
+            )}
+          >
+            {quality_mode === 'live_smooth' ? <Zap className="h-3 w-3 shrink-0" /> : <Sparkles className="h-3 w-3 shrink-0" />}
+            <span>{quality_mode === 'live_smooth' ? 'Live 30fps' : 'HD+ Nét'}</span>
+          </button>
+        )}
+
         <div
           title={`Đang điều khiển đồng bộ ${total_synced} máy (1 Master + ${slave_ids.length} Slave)`}
           className="pointer-events-none absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1 rounded-full bg-emerald-600/95 px-2.5 py-1 text-xs font-bold text-white shadow-lg"
@@ -268,27 +270,15 @@ export const FocusMasterStage = memo(function FocusMasterStage({
       </div>
 
       <div className="grid grid-cols-3 border-t border-slate-800 bg-slate-950 py-1.5">
-        <button
-          type="button"
-          onClick={() => send_nav_key(187)}
-          className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
-        >
+        <button type="button" onClick={() => send_nav_key(187)} className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white">
           <Menu className="h-3.5 w-3.5 shrink-0 rotate-90" />
           <span>Đa nhiệm</span>
         </button>
-        <button
-          type="button"
-          onClick={() => send_nav_key(3)}
-          className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
-        >
+        <button type="button" onClick={() => send_nav_key(3)} className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white">
           <Circle className="h-3.5 w-3.5 shrink-0" />
           <span>Home</span>
         </button>
-        <button
-          type="button"
-          onClick={() => send_nav_key(4)}
-          className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
-        >
+        <button type="button" onClick={() => send_nav_key(4)} className="inline-flex cursor-pointer items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white">
           <ArrowLeft className="h-3.5 w-3.5 shrink-0" />
           <span>Back</span>
         </button>

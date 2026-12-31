@@ -15,6 +15,7 @@ export const STREAM_CODEC_FLAGS = {
   JPEG: 0x01,
   PNG: 0x02,
   H264: 0x03,
+  H264_GRID: 0x04,
 } as const;
 
 export interface StreamTicketPayload {
@@ -57,7 +58,9 @@ export type ControlInputActionType =
   | 'touch_move'
   | 'touch_up'
   | 'key_event'
-  | 'paste_text';
+  | 'paste_text'
+  | 'copy_clipboard'
+  | 'cut_clipboard';
 
 export interface WsControlInputPayload {
   master_device_id: string;
@@ -69,6 +72,7 @@ export interface WsControlInputPayload {
   end_y_ratio?: number | null;
   duration_ms?: number | null;
   key_code?: number | null;
+  meta_state?: number | null;
   unicode_text?: string | null;
 }
 
@@ -77,6 +81,9 @@ export type BatchDeviceCommandType =
   | 'wake'
   | 'mock_battery_full'
   | 'open_facebook'
+  | 'open_facebook_url'
+  | 'rotate_portrait'
+  | 'rotate_landscape'
   | 'key_event'
   | 'paste_text';
 
@@ -85,6 +92,7 @@ export interface BatchDeviceCommandPayload {
   command_type: BatchDeviceCommandType;
   key_code?: number | null;
   unicode_text?: string | null;
+  target_url?: string | null;
 }
 
 export interface DeviceCommandSummary {

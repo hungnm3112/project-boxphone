@@ -220,8 +220,22 @@ export class DeviceCommandsService {
     target_ids: string[],
     payload: ControlInputPayload,
   ): Promise<DeviceCommandSummary> {
+    // [Thuật toán 4 — 0-Query RAM Fast Path] Bắn thẳng qua bảng Socket 24/7 trong RAM (< 0.2ms, 0 truy vấn MongoDB)
+    let fast_succeeded = 0;
+    const cold_ids: string[] = [];
+    for (const id of target_ids) {
+      if (try_inject_fast_scrcpy_discrete(this.focus_session_manager, id, payload)) {
+        fast_succeeded++;
+      } else {
+        cold_ids.push(id);
+      }
+    }
+    if (cold_ids.length === 0) {
+      return { total: target_ids.length, succeeded: fast_succeeded, failed: 0 };
+    }
+
     const devices = (await this.device_model
-      .find({ _id: { $in: target_ids }, status: 1 })
+      .find({ _id: { $in: cold_ids }, status: 1 })
       .select(
         '_id serial mac_address ip_address adb_port screen_width screen_height connection_status',
       )
@@ -233,21 +247,12 @@ export class DeviceCommandsService {
         !this.blacklist_guard.is_device_blacklisted(d),
     );
     if (active_targets.length === 0) {
-      return { total: devices.length, succeeded: 0, failed: devices.length };
+      const total = fast_succeeded + devices.length;
+      return { total, succeeded: fast_succeeded, failed: devices.length };
     }
 
     const results = await Promise.all(
       active_targets.map(async (dev) => {
-        const dev_id = String(dev._id);
-        if (
-          try_inject_fast_scrcpy_discrete(
-            this.focus_session_manager,
-            dev_id,
-            payload,
-          )
-        ) {
-          return true;
-        }
         const cmd = build_per_device_control_cmd(
           dev.screen_width,
           dev.screen_height,
@@ -257,11 +262,13 @@ export class DeviceCommandsService {
       }),
     );
 
-    const succeeded = results.filter(Boolean).length;
+    const cold_ok = results.filter(Boolean).length;
+    const total = fast_succeeded + devices.length;
+    const succeeded = fast_succeeded + cold_ok;
     return {
-      total: devices.length,
+      total,
       succeeded,
-      failed: devices.length - succeeded,
+      failed: total - succeeded,
     };
   }
 }

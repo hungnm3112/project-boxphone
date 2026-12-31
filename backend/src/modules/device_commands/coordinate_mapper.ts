@@ -86,6 +86,18 @@ export function build_unicode_paste_shell_command(
   ].join(' ');
 }
 
+export function build_facebook_deeplink_shell_command(raw_url: string): string {
+  let clean = raw_url.trim().replace(/['"\\`$;&|<>()\r\n]/g, '');
+  if (!/^https?:\/\//i.test(clean) && !/^fb:\/\//i.test(clean)) {
+    clean = `https://${clean}`;
+  }
+  if (/^fb:\/\//i.test(clean)) {
+    return `am start -a android.intent.action.VIEW -d '${clean}' com.facebook.katana >/dev/null 2>&1`;
+  }
+  const encoded = encodeURIComponent(clean);
+  return `am start -a android.intent.action.VIEW -d 'fb://facewebmodal/f?href=${encoded}' com.facebook.katana >/dev/null 2>&1 || am start -a android.intent.action.VIEW -d '${clean}' >/dev/null 2>&1`;
+}
+
 export function build_batch_shell_command(dto: ExecuteDeviceCommandDto): string {
   switch (dto.command_type) {
     case 'reboot':
@@ -96,6 +108,12 @@ export function build_batch_shell_command(dto: ExecuteDeviceCommandDto): string 
       return 'dumpsys battery set ac 1; dumpsys battery set usb 1; dumpsys battery set status 2; dumpsys battery set level 100; svc power stayon true; settings put system screen_off_timeout 2147483647; input keyevent 224';
     case 'open_facebook':
       return 'monkey -p com.facebook.katana -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || monkey -p com.facebook.lite -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1';
+    case 'open_facebook_url':
+      return build_facebook_deeplink_shell_command(dto.target_url ?? '');
+    case 'rotate_portrait':
+      return 'settings put system accelerometer_rotation 0; settings put system user_rotation 0';
+    case 'rotate_landscape':
+      return 'settings put system accelerometer_rotation 0; settings put system user_rotation 1';
     case 'key_event':
       return `input keyevent ${Number(dto.key_code)}`;
     case 'paste_text':
@@ -157,6 +175,10 @@ export function build_per_device_control_cmd(
       }
       return build_unicode_paste_shell_command(txt);
     }
+    case 'copy_clipboard':
+      return 'input keyevent 278';
+    case 'cut_clipboard':
+      return 'input keyevent 277';
     default:
       throw new BadRequestException({
         code: ERROR_CODES.VALIDATION_ERROR,
@@ -176,7 +198,13 @@ export function try_inject_fast_scrcpy_discrete(
   if (payload.action_type === 'key_event') {
     const kc = Number(payload.key_code ?? 0);
     if (!Number.isInteger(kc) || kc < 1 || kc > 350) return false;
-    return focus_manager.inject_keycode(dev_id, kc);
+    return focus_manager.inject_keycode(dev_id, kc, Number(payload.meta_state ?? 0));
+  }
+  if (payload.action_type === 'copy_clipboard' || payload.action_type === 'cut_clipboard') {
+    return focus_manager.inject_get_clipboard(
+      dev_id,
+      payload.action_type === 'cut_clipboard' ? 'cut' : 'copy',
+    );
   }
   if (payload.action_type === 'tap') {
     const xr = assert_valid_ratio(payload.x_ratio, 'x_ratio');
@@ -203,12 +231,10 @@ export function try_inject_fast_scrcpy_discrete(
     });
   }
   if (payload.action_type === 'paste_text' && payload.unicode_text) {
-    // URL / ký tự ASCII gõ trực tiếp qua TYPE_INJECT_TEXT (~2ms, tương thích 100% Chrome Omnibox);
-    // Chuỗi tiếng Việt có dấu đi qua XwIME InputConnection.commitText để không bị chặn Clipboard Android 10+
-    if (is_printable_ascii_text(payload.unicode_text)) {
+    if (payload.unicode_text.length === 1 && is_printable_ascii_text(payload.unicode_text)) {
       return focus_manager.inject_ascii_text(dev_id, payload.unicode_text);
     }
-    return false;
+    return focus_manager.inject_clipboard_paste(dev_id, payload.unicode_text);
   }
   return false;
 }

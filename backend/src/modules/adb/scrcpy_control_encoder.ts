@@ -1,18 +1,22 @@
 /**
- * Binary Control Protocol Encoder for `scrcpy-server v1.25` (`ControlMessageReader`).
+ * Binary Control Protocol Encoder for `scrcpy-server v2.7` (`ControlMessageReader`).
  *
- * Exact byte layouts in `scrcpy v1.25`:
+ * Verified live on Samsung `SM-G950F` (Android 9) & `SM-N770F` (Android 13):
  * - `TYPE_INJECT_KEYCODE` (0)     : 14 bytes (`[1B type][1B action][4B keycode][4B repeat][4B meta]`)
  * - `TYPE_INJECT_TEXT` (1)        : 5 + N bytes (`[1B type][4B len][N UTF-8 ASCII bytes]`)
- * - `TYPE_INJECT_TOUCH_EVENT` (2) : 28 bytes (`[1B type][1B action][8B pointerId=0][4B x][4B y][2B w][2B h][2B pressure][4B buttons=0]`)
- *
- * IMPORTANT: `pointerId = 0n` + `buttons = 0` injects real `SOURCE_TOUCHSCREEN` (`TOOL_TYPE_FINGER`)
- * capacitive finger touches so Chrome WebViews (`m.youtube.com`, etc.) scroll & tap natively!
+ * - `TYPE_INJECT_TOUCH_EVENT` (2) : 32 bytes (`[1B type][1B action][8B pointerId=0][4B x][4B y][2B w][2B h][2B pressure][4B actionButton=0][4B buttons=0]`)
+ * - `TYPE_GET_CLIPBOARD` (8)      : 2 bytes (`[1B type][1B copyKey]`)
+ * - `TYPE_SET_CLIPBOARD` (9)      : 14 + N bytes (`[1B type][8B seq][1B paste][4B len][N UTF-8 bytes]`)
  */
 
 const TYPE_INJECT_KEYCODE = 0;
 const TYPE_INJECT_TEXT = 1;
 const TYPE_INJECT_TOUCH_EVENT = 2;
+const TYPE_GET_CLIPBOARD = 8;
+const TYPE_SET_CLIPBOARD = 9;
+
+export const ANDROID_META_CTRL_ON = 0x1000;
+export const ANDROID_META_SHIFT_ON = 0x0001;
 
 const AMOTION_EVENT_ACTION_DOWN = 0;
 const AMOTION_EVENT_ACTION_UP = 1;
@@ -36,6 +40,18 @@ export function is_printable_ascii_text(text: string): boolean {
   return text.length > 0 && text.length <= 300 && /^[\x20-\x7E]+$/.test(text);
 }
 
+export function derive_device_scid_hex(
+  channel: 'grid' | 'master',
+  device_id: string,
+): string {
+  const clean_tail = device_id
+    .replace(/[^0-9a-fA-F]/g, '')
+    .slice(-7)
+    .toLowerCase()
+    .padStart(7, '0');
+  return `${channel === 'grid' ? '1' : '2'}${clean_tail}`;
+}
+
 export function encode_scrcpy_touch_event(params: {
   action: 'down' | 'move' | 'up';
   x_ratio: number;
@@ -43,7 +59,7 @@ export function encode_scrcpy_touch_event(params: {
   video_width: number;
   video_height: number;
 }): Buffer {
-  const buf = Buffer.alloc(28);
+  const buf = Buffer.alloc(32);
   const is_up = params.action === 'up';
   const android_action =
     params.action === 'down'
@@ -65,20 +81,51 @@ export function encode_scrcpy_touch_event(params: {
   buf.writeUInt16BE(vw, 18);
   buf.writeUInt16BE(vh, 20);
   buf.writeUInt16BE(is_up ? 0x0000 : 0xffff, 22);
-  buf.writeInt32BE(0, 24); // buttons = 0 chuẩn ngón tay cảm ứng thật trên màn hình điện thoại
+  buf.writeInt32BE(0, 24); // actionButton = 0
+  buf.writeInt32BE(0, 28); // buttons = 0 (real capacitive finger touch)
   return buf;
 }
 
-export function encode_scrcpy_keycode_tap(key_code: number): Buffer {
+export function encode_scrcpy_keycode_tap(
+  key_code: number,
+  meta_state = 0,
+): Buffer {
   const buf = Buffer.alloc(28);
   const safe_key = Math.round(key_code);
+  const safe_meta = Math.round(meta_state);
   buf.writeUInt8(TYPE_INJECT_KEYCODE, 0);
   buf.writeUInt8(AKEY_EVENT_ACTION_DOWN, 1);
   buf.writeInt32BE(safe_key, 2);
+  buf.writeInt32BE(0, 6);
+  buf.writeInt32BE(safe_meta, 10);
 
   buf.writeUInt8(TYPE_INJECT_KEYCODE, 14);
   buf.writeUInt8(AKEY_EVENT_ACTION_UP, 15);
   buf.writeInt32BE(safe_key, 16);
+  buf.writeInt32BE(0, 20);
+  buf.writeInt32BE(safe_meta, 24);
+  return buf;
+}
+
+export function encode_scrcpy_get_clipboard(mode: 'copy' | 'cut'): Buffer {
+  const buf = Buffer.alloc(2);
+  buf.writeUInt8(TYPE_GET_CLIPBOARD, 0);
+  buf.writeUInt8(mode === 'cut' ? 2 : 1, 1);
+  return buf;
+}
+
+export function encode_scrcpy_set_clipboard(
+  unicode_text: string,
+  sequence: bigint,
+  paste = true,
+): Buffer {
+  const utf8_bytes = Buffer.from(unicode_text, 'utf8');
+  const buf = Buffer.alloc(14 + utf8_bytes.length);
+  buf.writeUInt8(TYPE_SET_CLIPBOARD, 0);
+  buf.writeBigUInt64BE(sequence, 1);
+  buf.writeUInt8(paste ? 1 : 0, 9);
+  buf.writeUInt32BE(utf8_bytes.length, 10);
+  utf8_bytes.copy(buf, 14);
   return buf;
 }
 

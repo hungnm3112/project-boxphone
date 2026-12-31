@@ -2,58 +2,20 @@
  * Zero-Latency Hardware H.264 Annex-B Decoder onto `<canvas>` using Browser WebCodecs (`VideoDecoder`)
  * with VSync-coalesced `requestAnimationFrame` + `desynchronized: true` 2D swapchain and 0 VRAM leak.
  */
+import {
+  annexb_has_idr_keyframe,
+  extract_sps_codec_string,
+  extract_sps_info,
+  is_h264_webcodecs_supported,
+} from '@/lib/h264_annexb_parser';
 import { type DecodedBinaryStreamFrame, STREAM_CODEC_FLAGS } from '@/types/streams';
 
-export function is_h264_webcodecs_supported(): boolean {
-  return typeof window !== 'undefined' && typeof window.VideoDecoder === 'function' && typeof window.EncodedVideoChunk === 'function';
-}
-
-const to_hex_byte = (n: number): string => n.toString(16).padStart(2, '0');
-
-export function extract_sps_info(data: Uint8Array): { codec: string; sps_sig: string } | null {
-  for (let i = 0; i < data.length - 7; i++) {
-    if (data[i] !== 0 || data[i + 1] !== 0) continue;
-    const nal_offset = data[i + 2] === 1 ? i + 3 : data[i + 2] === 0 && data[i + 3] === 1 ? i + 4 : -1;
-    if (nal_offset === -1 || nal_offset + 3 >= data.length) continue;
-
-    const nal_type = data[nal_offset] & 0x1f;
-    if (nal_type === 7) {
-      const p = to_hex_byte(data[nal_offset + 1]);
-      const c = to_hex_byte(data[nal_offset + 2]);
-      const l = to_hex_byte(data[nal_offset + 3]);
-      let end = Math.min(data.length, nal_offset + 32);
-      for (let k = nal_offset + 4; k < end - 3; k++) {
-        if (data[k] === 0 && data[k + 1] === 0 && (data[k + 2] === 1 || (data[k + 2] === 0 && data[k + 3] === 1))) {
-          end = k;
-          break;
-        }
-      }
-      let sig = '';
-      for (let k = nal_offset; k < end; k++) sig += to_hex_byte(data[k]);
-      return { codec: `avc1.${p}${c}${l}`, sps_sig: sig };
-    }
-    i = nal_offset;
-  }
-  return null;
-}
-
-export function extract_sps_codec_string(data: Uint8Array): string | null {
-  return extract_sps_info(data)?.codec ?? null;
-}
-
-export function annexb_has_idr_keyframe(data: Uint8Array): boolean {
-  for (let i = 0; i < data.length - 4; i++) {
-    if (data[i] !== 0 || data[i + 1] !== 0) continue;
-    if (data[i + 2] === 1) {
-      if ((data[i + 3] & 0x1f) === 5) return true;
-      i += 3;
-    } else if (data[i + 2] === 0 && data[i + 3] === 1 && i + 4 < data.length) {
-      if ((data[i + 4] & 0x1f) === 5) return true;
-      i += 4;
-    }
-  }
-  return false;
-}
+export {
+  annexb_has_idr_keyframe,
+  extract_sps_codec_string,
+  extract_sps_info,
+  is_h264_webcodecs_supported,
+};
 
 export class H264WebCodecsCanvasPlayer {
   private decoder: VideoDecoder | null = null;
@@ -131,6 +93,10 @@ export class H264WebCodecsCanvasPlayer {
       try { this.decoder.close(); } catch { /* ignore */ }
     }
     this.decoder = null;
+  }
+
+  pause_until_keyframe(): void {
+    this.needs_keyframe = true;
   }
 
   private clear_pending_frame(): void {
@@ -242,13 +208,16 @@ export function create_dual_codec_frame_handler(params: {
   get_canvas: () => HTMLCanvasElement | null;
   on_first_frame: () => void;
   on_request_resync?: () => void;
+  role?: 'master' | 'grid';
+  is_visible?: () => boolean;
 }): {
   handle_frame: (frame: DecodedBinaryStreamFrame) => void;
   dispose: () => void;
 } {
+  const role = params.role ?? 'master';
   let disposed = false;
   let decoding_jpeg = false;
-  let has_received_h264 = false;
+  let has_received_hd_h264 = false;
   const h264_player = new H264WebCodecsCanvasPlayer(
     params.get_canvas,
     params.on_first_frame,
@@ -258,15 +227,35 @@ export function create_dual_codec_frame_handler(params: {
   return {
     handle_frame: (frame: DecodedBinaryStreamFrame) => {
       if (disposed || !params.get_canvas()) return;
-      if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) {
-        has_received_h264 = true;
-        h264_player.feed_annexb_packet(frame.frame_bytes);
-        return;
+
+      if (role === 'grid') {
+        if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) return;
+        if (frame.codec_flag === STREAM_CODEC_FLAGS.H264_GRID) {
+          if (params.is_visible && !params.is_visible()) {
+            h264_player.pause_until_keyframe();
+            return;
+          }
+          h264_player.feed_annexb_packet(frame.frame_bytes);
+          return;
+        }
+      } else {
+        if (frame.codec_flag === STREAM_CODEC_FLAGS.H264) {
+          has_received_hd_h264 = true;
+          h264_player.feed_annexb_packet(frame.frame_bytes);
+          return;
+        }
+        if (frame.codec_flag === STREAM_CODEC_FLAGS.H264_GRID) {
+          if (!has_received_hd_h264) {
+            h264_player.feed_annexb_packet(frame.frame_bytes);
+          }
+          return;
+        }
+        if (has_received_hd_h264 || Math.max(frame.width, frame.height) <= 480) {
+          return;
+        }
       }
-      // Chặn tuyệt đối ảnh JPEG thu nhỏ của Grid (144x320) ghi đè làm nhòe khung Master HD+
-      if (has_received_h264 || Math.max(frame.width, frame.height) <= 480 || decoding_jpeg) {
-        return;
-      }
+
+      if (decoding_jpeg || (params.is_visible && !params.is_visible())) return;
       decoding_jpeg = true;
       const copy = frame.frame_bytes.slice();
       const blob = new Blob([copy.buffer], { type: frame.mime_type });

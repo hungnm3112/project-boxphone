@@ -19,6 +19,9 @@ export const BATCH_DEVICE_COMMAND_TYPES = [
   'wake',
   'mock_battery_full',
   'open_facebook',
+  'open_facebook_url',
+  'rotate_portrait',
+  'rotate_landscape',
   'key_event',
   'paste_text',
 ] as const;
@@ -39,7 +42,7 @@ export class ExecuteDeviceCommandDto {
   @IsString({ message: 'Loại lệnh điều khiển phải là chuỗi ký tự' })
   @IsIn(BATCH_DEVICE_COMMAND_TYPES, {
     message:
-      'command_type chỉ chấp nhận: reboot, wake, mock_battery_full, open_facebook, key_event hoặc paste_text',
+      'command_type chỉ chấp nhận: reboot, wake, mock_battery_full, open_facebook, open_facebook_url, rotate_portrait, rotate_landscape, key_event hoặc paste_text',
   })
   command_type!: BatchDeviceCommandType;
 
@@ -58,6 +61,14 @@ export class ExecuteDeviceCommandDto {
   @IsNotEmpty({ message: 'unicode_text không được để trống khi dán văn bản' })
   @MaxLength(2000, { message: 'unicode_text tối đa 2000 ký tự' })
   unicode_text?: string | null;
+
+  @ValidateIf(
+    (o: ExecuteDeviceCommandDto) => o.command_type === 'open_facebook_url',
+  )
+  @IsString({ message: 'Đường dẫn Facebook (target_url) phải là chuỗi' })
+  @IsNotEmpty({ message: 'target_url không được để trống khi mở Link Live' })
+  @MaxLength(1000, { message: 'target_url tối đa 1000 ký tự' })
+  target_url?: string | null;
 
   @IsOptional()
   note?: string | null;

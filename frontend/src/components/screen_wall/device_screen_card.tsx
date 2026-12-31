@@ -6,13 +6,14 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { get_group_dot_class } from '@/lib/group_colors';
+import { create_dual_codec_frame_handler } from '@/lib/h264_webcodecs_player';
 import type { DeviceItem } from '@/types/devices';
-import type { DecodedBinaryStreamFrame, DeviceCanvasFrameHandler } from '@/types/streams';
+import type { DeviceCanvasFrameHandler } from '@/types/streams';
 
 export const DeviceScreenCard = memo(function DeviceScreenCard({
   device, is_paused, is_isolated_fb = false, is_master = false, is_slave = false,
   is_marquee_preview = false, compact_mode, register_canvas_sink, should_ignore_click,
-  on_open_focus, on_toggle_slave,
+  on_open_focus, on_toggle_slave, on_hover_predict,
 }: {
   device: DeviceItem;
   is_paused: boolean;
@@ -25,76 +26,57 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
   should_ignore_click?: () => boolean;
   on_open_focus?: (device: DeviceItem) => void;
   on_toggle_slave?: (device: DeviceItem) => void;
+  on_hover_predict?: (device_id: string) => void;
 }) {
+  const card_ref = useRef<HTMLDivElement | null>(null);
   const canvas_ref = useRef<HTMLCanvasElement | null>(null);
-  const decoding_ref = useRef(false);
-  const mounted_ref = useRef(true);
+  const in_view_ref = useRef(true);
   const has_frame_ref = useRef(false);
   const single_click_timer_ref = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hover_timer_ref = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [has_frame, set_has_frame] = useState(false);
 
+  // [Thuật toán 3]: IntersectionObserver tạm ngưng giải mã GPU cho các thẻ nằm ngoài tầm cuộn
   useEffect(() => {
+    const el = card_ref.current;
     const canvas_el = canvas_ref.current;
+    const obs =
+      el && typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              if (entries[0]) in_view_ref.current = entries[0].isIntersecting;
+            },
+            { rootMargin: '260px' },
+          )
+        : null;
+    if (el && obs) obs.observe(el);
     return () => {
+      obs?.disconnect();
       if (single_click_timer_ref.current) clearTimeout(single_click_timer_ref.current);
-      if (canvas_el) {
-        canvas_el.width = 0;
-        canvas_el.height = 0;
-      }
+      if (hover_timer_ref.current) clearTimeout(hover_timer_ref.current);
+      if (canvas_el) { canvas_el.width = 0; canvas_el.height = 0; }
     };
   }, []);
 
   useEffect(() => {
-    mounted_ref.current = true;
-    // Khi máy đang mở trên khung Master bên phải thì tạm nhường giải mã GPU cho màn lớn
     if (is_master) {
       register_canvas_sink(device._id, null, 'grid');
-      return () => {
-        mounted_ref.current = false;
-      };
+      return;
     }
-
-    const handle_binary_frame: DeviceCanvasFrameHandler = (
-      frame: DecodedBinaryStreamFrame,
-    ) => {
-      if (decoding_ref.current || !mounted_ref.current) return;
-      if (!canvas_ref.current) return;
-
-      decoding_ref.current = true;
-      const clean_copy = frame.frame_bytes.slice();
-      const blob = new Blob([clean_copy.buffer], { type: frame.mime_type });
-
-      void createImageBitmap(blob)
-        .then((bitmap) => {
-          try {
-            const cvs = canvas_ref.current;
-            if (!mounted_ref.current || !cvs) return;
-            if (cvs.width !== bitmap.width || cvs.height !== bitmap.height) {
-              cvs.width = bitmap.width;
-              cvs.height = bitmap.height;
-            }
-            const ctx = cvs.getContext('2d', { alpha: false });
-            if (ctx) ctx.drawImage(bitmap, 0, 0);
-            if (!has_frame_ref.current) {
-              has_frame_ref.current = true;
-              set_has_frame(true);
-            }
-          } finally {
-            bitmap.close();
-          }
-        })
-        .catch(() => {
-          // Bỏ qua khung hình hỏng đơn lẻ
-        })
-        .finally(() => {
-          decoding_ref.current = false;
-        });
-    };
-
-    register_canvas_sink(device._id, handle_binary_frame, 'grid');
-
+    const renderer = create_dual_codec_frame_handler({
+      role: 'grid',
+      get_canvas: () => canvas_ref.current,
+      is_visible: () => in_view_ref.current,
+      on_first_frame: () => {
+        if (!has_frame_ref.current) {
+          has_frame_ref.current = true;
+          set_has_frame(true);
+        }
+      },
+    });
+    register_canvas_sink(device._id, renderer.handle_frame, 'grid');
     return () => {
-      mounted_ref.current = false;
+      renderer.dispose();
       register_canvas_sink(device._id, null, 'grid');
     };
   }, [device._id, is_master, register_canvas_sink]);
@@ -106,8 +88,23 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
 
   return (
     <div
+      ref={card_ref}
       data-device-card-id={device._id}
       data-slave-eligible={can_slave ? '1' : '0'}
+      onPointerEnter={() => {
+        if (!can_control || is_master || !on_hover_predict) return;
+        if (hover_timer_ref.current) clearTimeout(hover_timer_ref.current);
+        hover_timer_ref.current = setTimeout(() => {
+          hover_timer_ref.current = null;
+          on_hover_predict(device._id);
+        }, 120);
+      }}
+      onPointerLeave={() => {
+        if (hover_timer_ref.current) {
+          clearTimeout(hover_timer_ref.current);
+          hover_timer_ref.current = null;
+        }
+      }}
       className={cn(
         'group flex select-none flex-col overflow-hidden rounded-xl bg-surface-card transition',
         is_master
@@ -225,6 +222,7 @@ export const DeviceScreenCard = memo(function DeviceScreenCard({
       >
         <canvas
           ref={canvas_ref}
+          data-grid-canvas-id={device._id}
           className={cn(
             'h-full w-full object-contain transition-opacity',
             has_frame && !is_offline && !is_master ? 'opacity-100' : 'opacity-20',

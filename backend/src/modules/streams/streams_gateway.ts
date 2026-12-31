@@ -59,6 +59,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
   private ping_timer: ReturnType<typeof setInterval> | null = null;
   private events_sub: Subscription | null = null;
   private job_events_sub: Subscription | null = null;
+  private clipboard_sub: Subscription | null = null;
 
   constructor(
     private readonly http_adapter_host: HttpAdapterHost,
@@ -101,6 +102,12 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
         this.broadcast_json({ event: 'job:progress_updated', data });
       });
 
+    this.clipboard_sub = this.realtime_events_bus
+      .on_device_clipboard()
+      .subscribe((data) => {
+        this.broadcast_json({ event: 'device:clipboard', data });
+      });
+
     this.ping_timer = setInterval(() => this.sweep_stale_connections(), 30_000);
     this.ping_timer.unref();
   }
@@ -109,6 +116,7 @@ export class StreamsGateway implements OnModuleInit, OnModuleDestroy {
     if (this.ping_timer) clearInterval(this.ping_timer);
     if (this.events_sub) this.events_sub.unsubscribe();
     if (this.job_events_sub) this.job_events_sub.unsubscribe();
+    if (this.clipboard_sub) this.clipboard_sub.unsubscribe();
     if (this.http_server && this.upgrade_handler) {
       this.http_server.off('upgrade', this.upgrade_handler);
     }

@@ -4,11 +4,13 @@ import { Model } from 'mongoose';
 import { Subscription } from 'rxjs';
 import { RealtimeEventsBus } from '../../common/events/realtime_events_bus';
 import {
-  BinaryFrameSender, SharedDeviceProducer, SubscribeFocusPayload, SubscribeGridPayload,
+  BinaryFrameSender, HoverPredictPayload, SharedDeviceProducer,
+  SubscribeFocusPayload, SubscribeGridPayload,
 } from '../../types/streams_types';
 import { AdbBlacklistGuard } from '../adb/adb_blacklist_guard';
 import { AdbManagerService } from '../adb/adb_manager_service';
 import { ScrcpyFocusSessionManager } from '../adb/scrcpy_focus_session_manager';
+import { ScrcpyGridPoolManager } from '../adb/scrcpy_grid_pool_manager';
 import { Device, DeviceDocument } from '../devices/schemas/device_schema';
 import { SystemSettingsService } from '../system_settings/system_settings_service';
 import {
@@ -40,6 +42,8 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     @Optional() realtime_events_bus?: RealtimeEventsBus,
     @Optional()
     private readonly focus_session_manager?: ScrcpyFocusSessionManager,
+    @Optional()
+    private readonly grid_pool_manager?: ScrcpyGridPoolManager,
   ) {
     this.guard_sub = realtime_events_bus
       ?.on_livestream_guard_changed()
@@ -80,14 +84,21 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       return { subscribed_ids: [], skipped_blacklisted: 0 };
     }
     const settings = await this.system_settings_service.get_default_settings();
-    return this.attach_subscribers({
-      slot_key: client_id,
-      device_ids: valid_ids,
-      target_fps: clamp_stream_int(payload.fps ?? settings.grid_fps ?? 3, 1, 5),
-      target_max_size: clamp_stream_int(payload.max_size ?? settings.grid_max_size ?? 320, 160, 480),
-      is_focus: false,
-      send_frame,
-    });
+    const target_fps = clamp_stream_int(payload.fps ?? settings.grid_fps ?? 4, 1, 5);
+    const target_max_size = clamp_stream_int(payload.max_size ?? settings.grid_max_size ?? 480, 160, 480);
+
+    // [All-H.264 Channel 1]: Dùng luồng H.264 68Kbps + 24/7 Control Socket thay thế hoàn toàn screencap -p PNG
+    if (this.grid_pool_manager) {
+      const docs = await this.device_model.find({ _id: { $in: valid_ids }, status: 1 }).select('_id serial mac_address ip_address adb_port screen_width screen_height connection_status').lean();
+      return this.grid_pool_manager.subscribe_grid_devices({
+        client_id, fps: target_fps, max_size: target_max_size, send_frame,
+        devices: docs.filter((d) => d.connection_status !== 'offline').map((d) => ({
+          device_id: String(d._id), serial: d.serial, mac_address: d.mac_address ?? null,
+          ip_address: d.ip_address, adb_port: d.adb_port, screen_width: d.screen_width, screen_height: d.screen_height,
+        })),
+      });
+    }
+    return this.attach_subscribers({ slot_key: client_id, device_ids: valid_ids, target_fps, target_max_size, is_focus: false, send_frame });
   }
 
   async subscribe_focus(
@@ -102,47 +113,27 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     }
 
     const settings = await this.system_settings_service.get_default_settings();
-    const target_fps = clamp_stream_int(payload.fps ?? settings.focus_fps ?? 60, 15, 60);
-    const target_max_size = clamp_stream_int(payload.max_size ?? settings.focus_max_size ?? 1600, 640, 1920);
-    const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 5_000_000;
+    const target_fps = clamp_stream_int(payload.fps ?? settings.focus_fps ?? 30, 15, 60);
+    const target_max_size = clamp_stream_int(payload.max_size ?? settings.focus_max_size ?? 1120, 640, 1920);
+    const target_bitrate = payload.bitrate ?? settings.focus_bitrate ?? 2_800_000;
 
     if (!payload.prefer_jpeg && this.focus_session_manager) {
       const slave_ids = sanitize_device_id_list(payload.slave_device_ids, 45);
       const h264_res = await try_attach_h264_focus_and_slaves({
-        client_id,
-        master_id: valid[0],
-        slave_ids,
-        target_fps,
-        target_max_size,
-        target_bitrate,
-        force_fresh: Boolean(payload.force_fresh),
-        send_frame,
-        device_model: this.device_model,
-        blacklist_guard: this.blacklist_guard,
+        client_id, master_id: valid[0], slave_ids, target_fps, target_max_size, target_bitrate,
+        force_fresh: Boolean(payload.force_fresh), send_frame,
+        device_model: this.device_model, blacklist_guard: this.blacklist_guard,
         focus_manager: this.focus_session_manager,
       });
       if (h264_res.handled) {
-        return {
-          master_subscribed: h264_res.master_subscribed,
-          skipped_blacklisted: h264_res.skipped_blacklisted,
-          mode: 'h264',
-        };
+        return { master_subscribed: h264_res.master_subscribed, skipped_blacklisted: h264_res.skipped_blacklisted, mode: 'h264' };
       }
     }
 
     const res = await this.attach_subscribers({
-      slot_key: `${client_id}:focus`,
-      device_ids: valid,
-      target_fps,
-      target_max_size,
-      is_focus: true,
-      send_frame,
+      slot_key: `${client_id}:focus`, device_ids: valid, target_fps, target_max_size, is_focus: true, send_frame,
     });
-    return {
-      master_subscribed: res.subscribed_ids.length > 0,
-      skipped_blacklisted: res.skipped_blacklisted > 0,
-      mode: 'jpeg',
-    };
+    return { master_subscribed: res.subscribed_ids.length > 0, skipped_blacklisted: res.skipped_blacklisted > 0, mode: 'jpeg' };
   }
 
   unsubscribe_focus(client_id: string, master_device_id?: string): number {
@@ -206,13 +197,28 @@ export class ScrcpyStreamService implements OnModuleDestroy {
     return { subscribed_ids, skipped_blacklisted };
   }
 
+  async hover_predict_focus(payload: HoverPredictPayload): Promise<void> {
+    if (!this.focus_session_manager) return;
+    if (!payload?.device_id) return this.focus_session_manager.hover_predict_master(null);
+    const valid = sanitize_device_id_list([payload.device_id], 1);
+    if (valid.length === 0) return;
+    const doc = await this.device_model.findOne({ _id: valid[0], status: 1 }).select('_id serial mac_address ip_address adb_port screen_width screen_height connection_status').lean();
+    if (!doc || doc.connection_status === 'offline') return;
+    this.focus_session_manager.hover_predict_master(
+      { device_id: String(doc._id), serial: doc.serial, mac_address: doc.mac_address ?? null, ip_address: doc.ip_address, adb_port: doc.adb_port, screen_width: doc.screen_width, screen_height: doc.screen_height },
+      { max_fps: payload.fps, max_size: payload.max_size, bitrate: payload.bitrate },
+    );
+  }
+
   unsubscribe_grid(slot_key: string, device_ids: string[]): number {
     if (!Array.isArray(device_ids)) return 0;
-    return remove_subscriber_from_producers(this.producers, slot_key, device_ids);
+    const g_removed = this.grid_pool_manager?.unsubscribe_grid_devices(slot_key, device_ids) ?? 0;
+    return g_removed + remove_subscriber_from_producers(this.producers, slot_key, device_ids);
   }
 
   remove_client(client_id: string): void {
     this.focus_session_manager?.detach_client(client_id);
+    this.grid_pool_manager?.unsubscribe_grid_devices(client_id);
     remove_subscriber_from_producers(this.producers, client_id);
     remove_subscriber_from_producers(this.producers, `${client_id}:focus`);
   }
@@ -234,12 +240,12 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       this.schedule_capture(producer, 1000);
       return;
     }
-    // VIP QoS: Khi có máy Master đang xem H.264, giới hạn chụp nền Grid ở 3 luồng để các máy phụ vẫn cập nhật mượt (~2fps) mà không làm nghẽn luồng Master
+    // VIP QoS: Khi có máy Master đang xem H.264 qua VPN, giới hạn chụp nền Grid ở 2 luồng (~1.3fps) giữ thoáng đường truyền
     const is_grid_only = producer.effective_max_size <= 480;
     const focus_vip_active = Boolean(this.focus_session_manager?.has_any_active_video_viewers());
-    const grid_concurrency_cap = focus_vip_active ? 3 : MAX_CONCURRENT_GRID_CAPTURES;
+    const grid_concurrency_cap = focus_vip_active ? 2 : MAX_CONCURRENT_GRID_CAPTURES;
     if (is_grid_only && this.active_grid_captures >= grid_concurrency_cap) {
-      this.schedule_capture(producer, focus_vip_active ? 110 : 90);
+      this.schedule_capture(producer, focus_vip_active ? 140 : 90);
       return;
     }
 
@@ -253,18 +259,8 @@ export class ScrcpyStreamService implements OnModuleDestroy {
         producer.consecutive_failures++;
         return;
       }
-      const binary_packet = await encode_grid_jpeg_packet({
-        device_id: producer.device_id,
-        png_buffer,
-        max_size: producer.effective_max_size,
-      });
-      if (
-        producer.stopped ||
-        producer.subscribers.size === 0 ||
-        (is_grid_only && this.focus_session_manager?.has_active_video_viewers(producer.device_id))
-      ) {
-        return;
-      }
+      const binary_packet = await encode_grid_jpeg_packet({ device_id: producer.device_id, png_buffer, max_size: producer.effective_max_size });
+      if (producer.stopped || producer.subscribers.size === 0 || (is_grid_only && this.focus_session_manager?.has_active_video_viewers(producer.device_id))) return;
 
       producer.consecutive_failures = 0;
       producer.last_packet = binary_packet;
@@ -272,10 +268,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
       broadcast_packet_deduped(producer, binary_packet);
     } catch (err: unknown) {
       producer.consecutive_failures++;
-      this.logger.debug(
-        { device_id: producer.device_id, err: err instanceof Error ? err.message : 'err' },
-        'Grid stream capture skipped',
-      );
+      this.logger.debug({ device_id: producer.device_id, err: err instanceof Error ? err.message : 'err' }, 'Grid stream capture skipped');
     } finally {
       if (is_grid_only) this.active_grid_captures = Math.max(0, this.active_grid_captures - 1);
       producer.in_flight = false;
@@ -283,7 +276,7 @@ export class ScrcpyStreamService implements OnModuleDestroy {
         const min_delay = producer.effective_fps >= 15 ? 16 : 60;
         const vip_active = is_grid_only && Boolean(this.focus_session_manager?.has_any_active_video_viewers());
         const target_period = vip_active
-          ? Math.max(480, Math.round(1000 / producer.effective_fps))
+          ? Math.max(750, Math.round(1000 / producer.effective_fps))
           : Math.round(1000 / producer.effective_fps);
         const base_delay = Math.max(min_delay, target_period - (Date.now() - started_at));
         this.schedule_capture(producer, producer.consecutive_failures >= 3 ? 1500 : base_delay);

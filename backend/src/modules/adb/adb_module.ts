@@ -6,6 +6,7 @@ import { AdbManagerService } from './adb_manager_service';
 import { AdbScrcpyTunnel } from './adb_scrcpy_tunnel';
 import { AdbSmartSocketClient } from './adb_smart_socket_client';
 import { ScrcpyFocusSessionManager } from './scrcpy_focus_session_manager';
+import { ScrcpyGridPoolManager } from './scrcpy_grid_pool_manager';
 
 @Module({
   providers: [
@@ -15,6 +16,7 @@ import { ScrcpyFocusSessionManager } from './scrcpy_focus_session_manager';
     AdbManagerService,
     AdbInputExecutor,
     AdbScrcpyTunnel,
+    ScrcpyGridPoolManager,
     ScrcpyFocusSessionManager,
   ],
   exports: [
@@ -24,6 +26,7 @@ import { ScrcpyFocusSessionManager } from './scrcpy_focus_session_manager';
     AdbManagerService,
     AdbInputExecutor,
     AdbScrcpyTunnel,
+    ScrcpyGridPoolManager,
     ScrcpyFocusSessionManager,
   ],
 })
